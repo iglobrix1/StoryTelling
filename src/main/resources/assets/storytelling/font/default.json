@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "storytelling:fonts/cyrillic.ttf",
+      "size": 11,
+      "oversample": 2.0,
+      "skip": "0x0000-0x00FF"
+    }
+  ]
+}

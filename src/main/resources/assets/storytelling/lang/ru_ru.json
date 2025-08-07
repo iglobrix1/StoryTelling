@@ -1,0 +1,13 @@
+{
+  "item.storytelling.delete_npc": "Удалить NPC",
+  "item.storytelling.restart_story": "Перезапустить историю",
+  "itemGroup.StoryTelling": "StoryTelling",
+  "language.name": "Русский",
+  "language.region": "Россия",
+  "language.code": "ru_ru",
+  "entity.storytelling.npc": "NPC",
+  "effect.storytelling.time_effect": "Время",
+  "options.storytelling.title": "StoryTelling",
+  "options.storytelling.experimental.on": "Экспериментальные функции: ВКЛ",
+  "options.storytelling.experimental.off": "Экспериментальные функции: ВЫКЛ"
+}

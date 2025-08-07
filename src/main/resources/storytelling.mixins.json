@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rus.logovo.StoryTelling.mixins",
+  "compatibilityLevel": "JAVA_8",
+  "refmap": "storytelling.refmap.json",
+  "mixins": [
+    "MixinClientLevel",
+    "MixinLevelRenderer",
+    "PlayerSkinMixin",
+    "ItemEntityMixin",
+    "MixinEntityRenderer"
+  ],
+  "client": [
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

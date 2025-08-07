@@ -1,0 +1,13 @@
+{
+  "item.storytelling.delete_npc": "Delete Npc",
+  "item.storytelling.restart_story": "Restart Story",
+  "itemGroup.StoryTelling": "StoryTelling",
+  "entity.storytelling.npc": "NPC",
+  "language.name": "English",
+  "language.region": "Английский",
+  "language.code": "en_us",
+  "effect.storytelling.time_effect": "Time",
+  "options.storytelling.title": "StoryTelling",
+  "options.storytelling.experimental.on": "Experimental: ON",
+  "options.storytelling.experimental.off": "Experimental: OFF"
+}
