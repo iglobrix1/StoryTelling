@@ -23,6 +23,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import rus.logovo.StoryTelling.Compiler.RhinoLauncher;
 import rus.logovo.StoryTelling.Compiler.JS.CameraJS;
 import rus.logovo.StoryTelling.Compiler.JS.EventManagerJS;
@@ -31,6 +32,14 @@ import rus.logovo.StoryTelling.Compiler.JS.SceneJS;
 import rus.logovo.StoryTelling.StoryTelling;
 
 public class TextEditWithFileList extends Screen {
+    private float cursorAlpha = 1.0f;
+    private float scrollAnimation = 0f;
+    private int targetScrollOffset = 0;
+    private int targetFileScrollOffset = 0;
+    private float notificationAlpha = 0f;
+    private long lastAnimationTime = 0L;
+    private float buttonHoverProgress[] = new float[4]; // Для 4 кнопок
+    private float selectionAlpha = 1.0f;
     private static final int AVATAR_SIZE = 24;
     private static final int SIDEBAR_WIDTH = 250;
     private static final int LINE_NUMBERS_WIDTH = 50;
@@ -100,6 +109,7 @@ public class TextEditWithFileList extends Screen {
     private final List<List<StringBuilder>> history = new ArrayList<>();
     private int historyPointer = -1;
     private static final int MAX_HISTORY_SIZE = 100;
+    private int lastScrollbarY = 0; // Добавлена недостающая переменная
 
     public TextEditWithFileList() {
         super(Component.literal("Редактор скриптов"));
@@ -200,6 +210,42 @@ public class TextEditWithFileList extends Screen {
     @Override
     public void tick() {
         super.tick();
+        long currentTime = System.currentTimeMillis();
+        float deltaTime = (currentTime - lastAnimationTime) / 1000f;
+        lastAnimationTime = currentTime;
+
+        // Анимация курсора
+        cursorTimer++;
+        if (cursorTimer >= 10) {
+            cursorAlpha = cursorAlpha > 0 ? 0 : 1;
+            cursorTimer = 0;
+        }
+
+        // Плавный скроллинг
+        scrollOffset = animateValue(scrollOffset, targetScrollOffset, deltaTime * 20);
+        fileScrollOffset = animateValue(fileScrollOffset, targetFileScrollOffset, deltaTime * 20);
+
+        // Анимация уведомлений
+        if (showRunMessage) {
+            notificationAlpha = Math.min(1.0f, notificationAlpha + deltaTime * 4);
+        } else {
+            notificationAlpha = Math.max(0.0f, notificationAlpha - deltaTime * 4);
+        }
+
+        // Анимация кнопок при наведении
+        for (int i = 0; i < buttonHoverProgress.length; i++) {
+            buttonHoverProgress[i] = Mth.lerp(
+                    deltaTime * 10,
+                    buttonHoverProgress[i],
+                    (hoveredButton == i) ? 1.0f : 0.0f
+            );
+        }
+
+        // Мигание выделения при активном выделении
+        if (hasSelection()) {
+            selectionAlpha = 0.5f + 0.5f * (float) Math.sin(currentTime * 0.01);
+        }
+
         ++this.cursorTimer;
         if (this.cursorTimer >= 20) {
             this.showCursor = !this.showCursor;
@@ -219,64 +265,171 @@ public class TextEditWithFileList extends Screen {
             this.showSavedIndicator = false;
         }
     }
+    private int animateValue(int current, int target, float speed) {
+        if (Math.abs(current - target) < 0.5) return target;
+        return (int) Mth.lerp(speed, current, target);
+    }
 
     @Override
     public void render(PoseStack poseStack, int mouseX, int mouseY, float partialTicks) {
         this.renderBackground(poseStack);
         fill(poseStack, 0, 0, this.width, this.height, BACKGROUND_COLOR);
-        this.renderFileTree(poseStack, mouseX, mouseY);
+        this.renderFileTree(poseStack, mouseX, mouseY, partialTicks); // Updated this line
         this.renderEditorArea(poseStack, mouseX, mouseY);
         this.renderTextSelection(poseStack);
         this.renderToolbar(poseStack, mouseX, mouseY);
 
-        if (this.showRunMessage) {
-            int messageWidth = this.font.width(this.runMessage);
-            int x = (this.width - messageWidth) / 2;
-            int y = this.height - 50;
-            fill(poseStack, x - 10, y - 5, x + messageWidth + 10, y + 9 + 5, Integer.MIN_VALUE);
-            this.font.draw(poseStack, this.runMessage, x, y, SAVED_COLOR);
+        if (notificationAlpha > 0) {
+            int messageWidth = font.width(runMessage);
+            int x = (width - messageWidth) / 2;
+            int y = height - 50;
+
+            int bgAlpha = (int) (notificationAlpha * 100);
+            fill(poseStack, x - 10, y - 5, x + messageWidth + 10, y + 9 + 5,
+                    (bgAlpha << 24) | 0x000000);
+
+            int textAlpha = (int) (notificationAlpha * 255);
+            font.draw(poseStack, runMessage, x, y, SAVED_COLOR | (textAlpha << 24));
         }
 
         super.render(poseStack, mouseX, mouseY, partialTicks);
     }
 
     private void renderTextSelection(PoseStack poseStack) {
-        if (this.hasSelection()) {
-            int startLine = Math.min(this.selectionStartLine, this.selectionEndLine);
-            int endLine = Math.max(this.selectionStartLine, this.selectionEndLine);
-            int editorStartX = 308;
+        if (!hasSelection()) return;
 
-            for(int line = startLine; line <= endLine; ++line) {
-                if (line >= this.scrollOffset && line < this.scrollOffset + (this.height - 40) / this.lineHeight) {
-                    int lineY = 40 + (line - this.scrollOffset) * this.lineHeight;
-                    String text = this.lines.get(line).toString();
-                    int startCol = line == startLine ? (this.selectionStartLine < this.selectionEndLine ? this.selectionStartCol : this.selectionEndCol) : 0;
-                    int endCol = line == endLine ? (this.selectionStartLine < this.selectionEndLine ? this.selectionEndCol : this.selectionStartCol) : text.length();
-                    startCol = Math.min(startCol, text.length());
-                    endCol = Math.min(endCol, text.length());
-                    if (startCol < endCol) {
-                        String beforeSelection = text.substring(0, startCol);
-                        String selectionText = text.substring(startCol, endCol);
-                        int selectionStartX = editorStartX + this.font.width(beforeSelection);
-                        int selectionWidth = this.font.width(selectionText);
-                        fill(poseStack, selectionStartX, lineY, selectionStartX + selectionWidth, lineY + this.lineHeight, SELECTION_COLOR);
-                    }
+        int startLine = Math.min(selectionStartLine, selectionEndLine);
+        int endLine = Math.max(selectionStartLine, selectionEndLine);
+        int editorStartX = 308;
+        int alpha = (int) (selectionAlpha * 255) << 24;
+
+        for (int line = startLine; line <= endLine; line++) {
+            if (line >= scrollOffset && line < scrollOffset + (height - 40) / lineHeight) {
+                int lineY = 40 + (line - scrollOffset) * lineHeight;
+                String text = lines.get(line).toString();
+                int startCol = (line == startLine) ?
+                        (selectionStartLine < selectionEndLine ? selectionStartCol : selectionEndCol) : 0;
+                int endCol = (line == endLine) ?
+                        (selectionStartLine < selectionEndLine ? selectionEndCol : selectionStartCol) : text.length();
+
+                startCol = Math.min(startCol, text.length());
+                endCol = Math.min(endCol, text.length());
+
+                if (startCol < endCol) {
+                    String beforeSelection = text.substring(0, startCol);
+                    String selectionText = text.substring(startCol, endCol);
+                    int selectionStartX = editorStartX + font.width(beforeSelection);
+                    int selectionWidth = font.width(selectionText);
+
+                    fill(poseStack, selectionStartX, lineY,
+                            selectionStartX + selectionWidth, lineY + lineHeight,
+                            SELECTION_COLOR | alpha);
                 }
             }
         }
     }
+    private float playerInfoAnimation = 0f; // Добавить в поля класса
 
-    private void renderFileTree(PoseStack poseStack, int mouseX, int mouseY) {
+    private void renderFileTree(PoseStack poseStack, int mouseX, int mouseY, float partialTicks) {
         fill(poseStack, 0, 40, 250, this.height, SIDEBAR_COLOR);
         fill(poseStack, 0, 0, 250, 40, ACCENT_COLOR);
         LocalPlayer player = Minecraft.getInstance().player;
+
+        // Координаты и размеры аватара
+        int avatarX = 10;
+        int avatarY = 8;
+        int avatarSize = 24;
+
         if (player != null) {
+            // Рендер скина игрока
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
             RenderSystem.setShaderTexture(0, player.getSkinTextureLocation());
             RenderSystem.enableBlend();
-            blit(poseStack, 10, 8, 24, 24, 8.0F, 8.0F, 8, 8, 64, 64);
-            blit(poseStack, 10, 8, 24, 24, 40.0F, 8.0F, 8, 8, 64, 64);
+            blit(poseStack, avatarX, avatarY, avatarSize, avatarSize, 8.0F, 8.0F, 8, 8, 64, 64);
+            blit(poseStack, avatarX, avatarY, avatarSize, avatarSize, 40.0F, 8.0F, 8, 8, 64, 64);
             RenderSystem.disableBlend();
+
+            // Проверка наведения на аватар
+            boolean isHoveringAvatar = mouseX >= avatarX && mouseX <= avatarX + avatarSize &&
+                    mouseY >= avatarY && mouseY <= avatarY + avatarSize;
+
+            // Анимация появления/скрытия информации
+            if (isHoveringAvatar) {
+                playerInfoAnimation = Math.min(1f, playerInfoAnimation + partialTicks * 0.2f);
+            } else {
+                playerInfoAnimation = Math.max(0f, playerInfoAnimation - partialTicks * 0.2f);
+            }
+
+            if (playerInfoAnimation > 0) {
+                // Получение информации об игроке
+                String playerName = player.getScoreboardName();
+                int health = (int) player.getHealth();
+                int maxHealth = (int) player.getMaxHealth();
+                int x = (int) player.getX();
+                int y = (int) player.getY();
+                int z = (int) player.getZ();
+
+                // Параметры анимации
+                float scale = Mth.lerp(playerInfoAnimation, 0.9f, 1.0f);
+                float alpha = Mth.lerp(playerInfoAnimation, 0.0f, 1.0f);
+                int yOffset = (int) Mth.lerp(playerInfoAnimation, 5, 0);
+
+                // Создание текста
+                Component nameText = Component.literal("§6" + playerName);
+                Component healthText = Component.literal(String.format("§c❤ %d/%d", health, maxHealth));
+                Component coordText = Component.literal(String.format("§7XYZ: %d, %d, %d", x, y, z));
+
+                // Расчет размеров
+                int textWidth = Math.max(
+                        Math.max(font.width(nameText), font.width(healthText)),
+                        font.width(coordText)
+                ) + 10;
+                int textHeight = 40;
+                int panelX = avatarX + avatarSize + 5;
+                int panelY = avatarY - 5;
+
+                // Рендер фона с анимацией
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                int bgAlpha = (int)(alpha * 180) << 24;
+                fill(poseStack, panelX, panelY + yOffset, panelX + textWidth, panelY + textHeight + yOffset,
+                        bgAlpha | 0x1A1A1A);
+
+                // Рендер рамки с анимацией
+                int borderAlpha = (int)(alpha * 220) << 24;
+                int borderColor = borderAlpha | 0xCCCCCC;
+                fill(poseStack, panelX, panelY + yOffset, panelX + textWidth, panelY + yOffset + 1, borderColor); // верх
+                fill(poseStack, panelX, panelY + textHeight + yOffset - 1, panelX + textWidth, panelY + textHeight + yOffset, borderColor); // низ
+                fill(poseStack, panelX, panelY + yOffset, panelX + 1, panelY + textHeight + yOffset, borderColor); // лево
+                fill(poseStack, panelX + textWidth - 1, panelY + yOffset, panelX + textWidth, panelY + textHeight + yOffset, borderColor); // право
+
+                // Анимация иконки сердца
+                float heartPulse = health < maxHealth * 0.3f ?
+                        (float) Math.sin(System.currentTimeMillis() / 200.0) * 0.3f + 0.7f :
+                        1.0f;
+
+                // Рендер текста с анимацией
+                int textAlpha = (int)(alpha * 255) << 24;
+                poseStack.pushPose();
+                poseStack.translate(panelX + 5, panelY + 8 + yOffset, 0);
+                poseStack.scale(scale, scale, 1f);
+
+                // Имя игрока
+                font.draw(poseStack, nameText, 0, 0, 0xFFFFFF | textAlpha);
+
+                // Здоровье с анимацией пульса
+                int heartColor = health < maxHealth * 0.3f ?
+                        0xFF0000 | ((int)(heartPulse * 255) << 24) :
+                        0xFF5555 | textAlpha;
+                font.draw(poseStack, "❤ ", 0, 10, heartColor);
+                font.draw(poseStack, healthText, font.width("❤ "), 10, 0xFFFFFF | textAlpha);
+
+                // Координаты
+                font.draw(poseStack, coordText, 0, 20, 0xAAAAAA | textAlpha);
+
+                poseStack.popPose();
+                RenderSystem.disableBlend();
+            }
         }
 
         this.hoveredNode = null;
@@ -351,21 +504,30 @@ public class TextEditWithFileList extends Screen {
         int yStart = 40;
         int visibleLines = (this.height - 40) / this.lineHeight;
 
-        for(int i = this.scrollOffset; i < Math.min(this.scrollOffset + visibleLines, this.lines.size()); ++i) {
+        // Add bounds checking for scrollOffset
+        int startLine = Math.max(0, Math.min(this.scrollOffset, this.lines.size() - 1));
+        int endLine = Math.min(startLine + visibleLines, this.lines.size());
+
+        for(int i = startLine; i < endLine; ++i) {
+            String lineText = this.lines.get(i).toString();
             String lineNum = String.valueOf(i + 1);
             int lineNumX = editorStartX + 50 - this.font.width(lineNum) - 8;
             this.font.draw(poseStack, lineNum, lineNumX, yStart, -8026747);
+
             if (i == this.cursorLine) {
-                fill(poseStack, editorStartX + 50, yStart, this.width, yStart + this.lineHeight, -14013138);
+                float intensity = 0.2f + 0.1f * (float) Math.sin(System.currentTimeMillis() * 0.002);
+                int bgColor = (int) (intensity * 255) << 24 | (-14013138 & 0x00FFFFFF);
+                fill(poseStack, editorStartX + 50, yStart,
+                        width, yStart + lineHeight, bgColor);
             }
 
-            String line = this.lines.get(i).toString();
-            this.drawColoredLine(poseStack, line, editorStartX + 50 + 8, yStart);
-            if (this.showCursor && i == this.cursorLine && !this.isSelecting) {
-                int cursorX = editorStartX + 50 + 8 + this.font.width(line.substring(0, Math.min(this.cursorCol, line.length())));
-                fill(poseStack, cursorX, yStart, cursorX + 1, yStart + 9, -1);
+            if (cursorAlpha > 0 && i == cursorLine && !isSelecting) {
+                int cursorX = editorStartX + 50 + 8 + font.width(lineText.substring(0, Math.min(cursorCol, lineText.length())));
+                int alpha = (int) (cursorAlpha * 255) << 24;
+                fill(poseStack, cursorX, yStart, cursorX + 1, yStart + 9, 0xFFFFFFFF | alpha);
             }
 
+            this.drawColoredLine(poseStack, lineText, editorStartX + 50 + 8, yStart);
             yStart += this.lineHeight;
         }
 
@@ -378,6 +540,15 @@ public class TextEditWithFileList extends Screen {
         this.renderIconButton(poseStack, this.startButtonX, this.buttonY, START_BUTTON, 3, mouseX, mouseY);
         int statusX = 270;
         int statusY = (40 - 9) / 2 + 1;
+        if (notificationAlpha > 0) {
+            int alpha = (int) (notificationAlpha * 255) << 24;
+
+            if (showSavedIndicator) {
+                font.draw(poseStack, "✓ Сохранено", statusX, statusY, SAVED_COLOR | alpha);
+            } else if (!isSaved) {
+                font.draw(poseStack, "● Не сохранено", statusX, statusY, UNSAVED_COLOR | alpha);
+            }
+        }
         if (this.showSavedIndicator) {
             this.font.draw(poseStack, "✓ Сохранено", statusX, statusY, SAVED_COLOR);
         } else if (!this.isSaved) {
@@ -388,17 +559,20 @@ public class TextEditWithFileList extends Screen {
         }
     }
 
-    private void renderIconButton(PoseStack poseStack, int x, int y, ResourceLocation icon, int buttonId, int mouseX, int mouseY) {
-        boolean isHovered = mouseX >= x && mouseX < x + 30 && mouseY >= y && mouseY < y + 30;
-        fill(poseStack, x, y, x + 30, y + 30, isHovered ? BUTTON_HOVER_COLOR : BUTTON_COLOR);
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.setShaderTexture(0, icon);
-        RenderSystem.enableBlend();
-        blit(poseStack, x + 5, y + 5, 0.0F, 0.0F, 20, 20, 20, 20);
-        RenderSystem.disableBlend();
-        if (isHovered) {
-            this.hoveredButton = buttonId;
-        }
+    private int interpolateColor(int color1, int color2, float progress) {
+        int r1 = (color1 >> 16) & 0xFF;
+        int g1 = (color1 >> 8) & 0xFF;
+        int b1 = color1 & 0xFF;
+
+        int r2 = (color2 >> 16) & 0xFF;
+        int g2 = (color2 >> 8) & 0xFF;
+        int b2 = color2 & 0xFF;
+
+        int r = (int) (r1 + (r2 - r1) * progress);
+        int g = (int) (g1 + (g2 - g1) * progress);
+        int b = (int) (b1 + (b2 - b1) * progress);
+
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private void renderFileScrollbar(PoseStack poseStack) {
@@ -406,9 +580,14 @@ public class TextEditWithFileList extends Screen {
         int visibleHeight = this.height - 40 - 10;
         if (totalHeight > visibleHeight) {
             int scrollbarHeight = (int)((float)visibleHeight / (float)totalHeight * (float)visibleHeight);
-            int scrollbarY = 50 + (int)((float)this.fileScrollOffset / (float)totalHeight * (float)visibleHeight);
+            float scrollProgress = (float) fileScrollOffset / totalHeight;
+            int scrollbarY = 50 + (int) (scrollProgress * visibleHeight);
+
+            int animatedY = (int) Mth.lerp(0.2f, lastScrollbarY, scrollbarY);
+            lastScrollbarY = animatedY;
+
             fill(poseStack, 242, 40, 250, this.height, 1429418803);
-            fill(poseStack, 244, scrollbarY, 248, scrollbarY + scrollbarHeight, -7829368);
+            fill(poseStack, 244, animatedY, 248, animatedY + scrollbarHeight, -7829368);
         }
     }
 
@@ -550,7 +729,7 @@ public class TextEditWithFileList extends Screen {
     }
     private static final Set<String> HIGHLIGHTED_FUNCTIONS = Set.of(
             // Entity/NPC functions
-            "npc","getNpc","Rest","scene","time",
+            "npc", "getNpc", "Rest", "scene", "time",
             "say", "setHeal", "getHeal", "setName", "getName", "kill",
             "getX", "getY", "getZ", "moveStop", "moveTo", "teleport", "setTexture",
             "setGeo", "playAnim", "stopAnim", "addCircleTrigger", "deleteCircleTrigger",
@@ -558,7 +737,7 @@ public class TextEditWithFileList extends Screen {
             "lookAtPosition",
 
             // Player functions
-            "player",
+            "player", "start", "stop", "evManager", "on", "if", "==", "<", ">",
             "getRotationYaw", "scanForChest", "removeItemsFromChest", "scanForBlock",
             "getItemPlayer", "hasItemInInventory", "giveItem", "getPlayerName",
             "getPlayer",
@@ -569,35 +748,21 @@ public class TextEditWithFileList extends Screen {
             // Camera functions
             "camera",
 
+
             // System functions
             "require", "getEvManager",
 
             // API classes
             "PlayerJS", "SceneJS", "NpcJS", "ApiJS", "CameraJS", "QuestJS",
             "EventManagerJS", "RestJS", "ScreenJS", "AutomobilityJS", "OverlayJS",
-            "ParticleJS", "SoundJS", "TimeJS"
-    );
-    private Color getColorByName(String name) {
-        switch (name.toUpperCase()) {
-            case "RED":
-                return Color.RED;
-            case "YELLOW":
-                return Color.YELLOW;
-            case "GREEN":
-                return Color.GREEN;
-            case "BLUE":
-                return Color.BLUE;
-            case "CYAN":
-                return Color.CYAN;
-            case "MAGENTA":
-                return Color.MAGENTA;
-            case "GRAY":
-                return Color.GRAY;
-            default:
-                return Color.WHITE;
-        }
-    }
+            "ParticleJS", "SoundJS", "TimeJS",
 
+            // ApiJS functions
+            "api", "setDisableParticles", "shouldDisableParticles", "setProtectedArea",
+            "isInProtectedArea", "createExplosion", "executeCommand",
+            "getWorldName", "getTime", "setBlock", "executeStory", "toggleDoor",
+            "test", "createItem"
+    );
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         this.showContextMenu = false;
@@ -868,19 +1033,16 @@ public class TextEditWithFileList extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
         if (mouseX < 250) {
-            this.fileScrollOffset = (int)Math.max(0, this.fileScrollOffset - delta * 5);
-            return true;
+            targetFileScrollOffset = (int) Math.max(0, targetFileScrollOffset - delta * 5);
         } else {
-            int maxScroll = Math.max(0, this.lines.size() - (this.height - 40) / this.lineHeight);
-            if (delta < 0 && this.scrollOffset < maxScroll) {
-                ++this.scrollOffset;
-                return true;
-            } else if (delta > 0 && this.scrollOffset > 0) {
-                --this.scrollOffset;
-                return true;
-            }
-            return super.mouseScrolled(mouseX, mouseY, delta);
+            int maxScroll = Math.max(0, lines.size() - (height - 40) / lineHeight);
+            targetScrollOffset = Mth.clamp(
+                    targetScrollOffset + (delta > 0 ? -1 : 1),
+                    0,
+                    maxScroll
+            );
         }
+        return true;
     }
 
     @Override
@@ -1295,36 +1457,68 @@ public class TextEditWithFileList extends Screen {
         }
     }
 
+    private void renderIconButton(PoseStack poseStack, int x, int y, ResourceLocation icon, int buttonId, int mouseX, int mouseY) {
+        boolean isHovered = mouseX >= x && mouseX < x + 30 && mouseY >= y && mouseY < y + 30;
+        float progress = buttonHoverProgress[buttonId];
+        int baseColor = interpolateColor(BUTTON_COLOR, BUTTON_HOVER_COLOR, progress);
+
+        // Убрано дублирование заливки
+        fill(poseStack, x, y, x + 30, y + 30, baseColor);
+
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        RenderSystem.setShaderTexture(0, icon);
+        RenderSystem.enableBlend();
+        blit(poseStack, x + 5, y + 5, 0.0F, 0.0F, 20, 20, 20, 20);
+        RenderSystem.disableBlend();
+
+        if (isHovered) {
+            this.hoveredButton = buttonId;
+        }
+    }
+
     private void moveDown() {
         if (this.cursorLine < this.lines.size() - 1) {
             this.cursorLine++;
-            // При переходе на следующую строку курсор не должен выходить за ее пределы
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
-        } else {
-            // Если уже на последней строке - можно переместиться в конец
-            this.cursorCol = this.lines.get(this.cursorLine).length();
+
+            // Плавное скрытие/появление курсора
+            cursorAlpha = 0;
+            new Thread(() -> {
+                try {
+                    Thread.sleep(80);
+                    cursorAlpha = 1;
+                } catch (InterruptedException e) {}
+            }).start();
         }
     }
 
     private void moveUp() {
         if (this.cursorLine > 0) {
             this.cursorLine--;
-            // При переходе на предыдущую строку курсор не должен выходить за ее пределы
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
-        } else {
-            // Если уже на первой строке - можно переместиться в начало
-            this.cursorCol = 0;
+
+            // Ensure cursorLine doesn't go negative
+            this.cursorLine = Math.max(0, this.cursorLine);
+
+            // Плавное скрытие/появление курсора
+            cursorAlpha = 0;
+            new Thread(() -> {
+                try {
+                    Thread.sleep(80);
+                    cursorAlpha = 1;
+                } catch (InterruptedException e) {}
+            }).start();
         }
     }
 
     private void ensureCursorVisible() {
-        int visibleLines = (this.height - 40) / this.lineHeight;
-        if (this.cursorLine < this.scrollOffset) {
-            this.scrollOffset = this.cursorLine;
-        } else if (this.cursorLine >= this.scrollOffset + visibleLines) {
-            this.scrollOffset = this.cursorLine - visibleLines + 1;
+        int visibleLines = (height - 40) / lineHeight;
+        if (cursorLine < targetScrollOffset) {
+            targetScrollOffset = Math.max(0, cursorLine);  // Ensure doesn't go negative
+        } else if (cursorLine >= targetScrollOffset + visibleLines) {
+            targetScrollOffset = Math.max(0, cursorLine - visibleLines + 1);
         }
     }
 

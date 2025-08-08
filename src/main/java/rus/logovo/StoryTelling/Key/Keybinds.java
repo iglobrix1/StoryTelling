@@ -11,6 +11,7 @@ import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus;
+import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(
         modid = "storytelling",
@@ -22,7 +23,7 @@ public class Keybinds {
 
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
-        MY_KEYBIND = new KeyMapping("open.gui.textedit", Type.KEYSYM, 71, "StoryTelling");
+        MY_KEYBIND = new KeyMapping("open.gui.textedit", Type.KEYSYM, GLFW.GLFW_KEY_INSERT, "StoryTelling");
         KEY_STORY = new KeyMapping("open.gui.questBook", Type.KEYSYM, 72, "StoryTelling");
         event.register(MY_KEYBIND);
         event.register(KEY_STORY);
