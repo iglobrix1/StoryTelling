@@ -10,8 +10,11 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderers;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -77,15 +80,10 @@ public class StoryTelling {
 
     private void setup(FMLCommonSetupEvent event) {
         MinecraftForge.EVENT_BUS.register(new DialogEventHandler());
-        System.out.println("[StoryTelling] Network setup complete");
     }
 
     private void clientSetup(FMLClientSetupEvent event) {
         QuestManager.loadQuests();
-        System.err.println(getAsciiArt());
-    }
-
-    public void onClientSetup(FMLClientSetupEvent event) {
         System.err.println(getAsciiArt());
     }
 
@@ -126,6 +124,7 @@ public class StoryTelling {
         public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
             if (event.getEntity() instanceof ServerPlayer) {
                 serverPlayer = (ServerPlayer) event.getEntity();
+                System.err.println("[StoryTelling] Network setup complete"); // Moved here
                 baseDir = new File("saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling");
                 createScriptFiles();
             }
@@ -180,9 +179,9 @@ public class StoryTelling {
                     URL url = new URL("https://minecraft-inside.ru/skins/download/272647/");
                     Path targetPath = npcTexture.toPath();
                     Files.copy(url.openStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
-                    System.out.println("npc.png successfully downloaded.");
+                    serverPlayer.sendSystemMessage(Component.literal(ChatFormatting.RED + "npc.png successfully downloaded."));
                 } catch (IOException e) {
-                    System.err.println("Failed to download npc.png: " + e.getMessage());
+                    serverPlayer.sendSystemMessage(Component.literal(ChatFormatting.RED + "Failed to download npc.png: " + e.getMessage()));
                 }
             }
         }
@@ -208,7 +207,7 @@ public class StoryTelling {
                     RhinoLauncher.main(storyValue);
                 }
             } catch (Exception e) {
-                System.err.println("Error processing root.json: " + e.getMessage());
+                serverPlayer.sendSystemMessage(Component.literal(ChatFormatting.RED + "Error processing root.json: " + e.getMessage()));
             }
         }
 

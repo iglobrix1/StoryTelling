@@ -45,6 +45,8 @@ public class StoryCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
                 Commands.literal("storytelling")
+                        .then(Commands.literal("refresh")  // Команда refresh в начале
+                                .executes(ctx -> refreshCommand(ctx.getSource())))
                         .then(Commands.literal("pos")
                                 .executes(ctx -> sendPosition(ctx.getSource())))
                         .then(Commands.literal("start")
@@ -56,8 +58,13 @@ public class StoryCommand {
                                 .then(Commands.literal("set_story")
                                         .then(Commands.argument("story_name", StringArgumentType.string())
                                                 .executes(ctx -> setStory(ctx.getSource(),
-                                                        StringArgumentType.getString(ctx, "story_name"))))
-                                )));
+                                                        StringArgumentType.getString(ctx, "story_name")))))));
+    }
+
+    // Метод для обработки команды refresh
+    private static int refreshCommand(CommandSourceStack source) {
+        source.sendSuccess(Component.literal("Привет мир"), false);
+        return 1;
     }
 
     private static int sendPosition(CommandSourceStack source) {

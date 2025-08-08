@@ -1,5 +1,7 @@
 package rus.logovo.StoryTelling.Compiler;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.mozilla.javascript.*;
 import rus.logovo.StoryTelling.Compiler.JS.*;
@@ -382,33 +384,57 @@ public class RhinoLauncher {
     private static void setupModuleSystem(Context context, ScriptableObject scope) {
         ScriptableObject.putProperty(scope, "require", new BaseFunction() {
             private final Map<String, Scriptable> moduleCache = new HashMap<>();
+            private final Map<String, String> modulePaths = new HashMap<>();
 
             @Override
             public Object call(Context cx, Scriptable scope, Scriptable thisObj, Object[] args) {
                 if (args.length == 0 || !(args[0] instanceof String)) {
-                    return Undefined.instance;
+                    throw Context.reportRuntimeError("Module name must be a string");
                 }
 
-                String moduleName = (String)args[0];
+                String moduleName = (String) args[0];
+
+                // Проверка кэша
                 if (moduleCache.containsKey(moduleName)) {
                     return moduleCache.get(moduleName);
                 }
 
                 try {
-                    String path = MODULES_DIR + moduleName + ".js";
-                    String jsCode = new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8);
+                    // Определяем путь к модулю
+                    String modulePath;
+                    if (modulePaths.containsKey(moduleName)) {
+                        modulePath = modulePaths.get(moduleName);
+                    } else {
+                        modulePath = MODULES_DIR + moduleName + ".js";
+                        modulePaths.put(moduleName, modulePath);
+                    }
 
+                    // Читаем содержимое файла
+                    String jsCode = new String(Files.readAllBytes(Paths.get(modulePath)), StandardCharsets.UTF_8);
+
+                    // Создаем новую область видимости для модуля
                     Scriptable moduleScope = cx.newObject(scope);
                     moduleScope.setPrototype(scope);
+                    moduleScope.put("module", moduleScope, moduleScope);
 
+                    // Создаем объект exports
                     Scriptable exports = cx.newObject(moduleScope);
                     moduleScope.put("exports", moduleScope, exports);
 
-                    cx.evaluateString(moduleScope, jsCode, path, 1, null);
+                    // Выполняем код модуля
+                    cx.evaluateString(moduleScope, jsCode, moduleName, 1, null);
+
+                    // Если exports был переопределен, используем его
+                    Object exportsObj = moduleScope.get("exports", moduleScope);
+                    if (exportsObj instanceof Scriptable) {
+                        moduleCache.put(moduleName, (Scriptable) exportsObj);
+                        return exportsObj;
+                    }
+
                     moduleCache.put(moduleName, exports);
                     return exports;
                 } catch (Exception e) {
-                    throw new RuntimeException("Module load error: " + moduleName, e);
+                    throw Context.reportRuntimeError("Failed to load module '" + moduleName + "': " + e.getMessage());
                 }
             }
         });
@@ -420,7 +446,8 @@ public class RhinoLauncher {
             Field idField = clazz.getDeclaredField("id");
             id = (String) idField.get(null);
         } catch (Exception e) {
-            System.err.println("Class " + clazz.getName() + " doesn't have static 'id' field");
+
+            Minecraft.getInstance().player.sendSystemMessage(Component.literal(ChatFormatting.RED + "Class " + clazz.getName() + " doesn't have static 'id' field"));
             return;
         }
 

@@ -13,6 +13,7 @@ import software.bernie.geckolib3.model.provider.data.EntityModelData;
 import java.util.List;
 
 import static rus.logovo.StoryTelling.StoryTelling.MODID;
+import static rus.logovo.StoryTelling.StoryTelling.serverPlayer;
 
 public class NPCModel extends AnimatedGeoModel<NPCEntity> implements ResourceManagerReloadListener {
     private static final ResourceLocation DEFAULT_TEXTURE = new ResourceLocation(MODID, "textures/entity/npc1.png");
@@ -26,7 +27,7 @@ public class NPCModel extends AnimatedGeoModel<NPCEntity> implements ResourceMan
     public ResourceLocation getTextureResource(NPCEntity entity) {
         String textureFileName = entity.getTexture();
         if (textureFileName != null && !textureFileName.isEmpty()) {
-            String path = "StoryTelling/textures/entity/" + textureFileName;
+            String path = "saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling/textures/entity/" + textureFileName;
             return ExternalModelUManager.loadTextureFromFile(path, textureFileName);
         }
         return DEFAULT_TEXTURE;

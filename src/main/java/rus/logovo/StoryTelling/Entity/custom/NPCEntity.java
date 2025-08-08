@@ -77,9 +77,9 @@ public class NPCEntity extends PathfinderMob implements IAnimatable {
     }
 
     public void setTextures(String modelJson, String geoJson, String texture) {
-        this.setAnim(modelJson);
-        this.setGeo(geoJson);
-        this.setTexture(texture);
+        this.setAnim(modelJson + ".story.json");
+        this.setGeo(geoJson + ".geo.json");
+        this.setTexture(texture + ".png");
     }
 
     public static AttributeSupplier.Builder createAttributes() {

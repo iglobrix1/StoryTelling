@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.nio.file.Files;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -23,7 +24,7 @@ import rus.logovo.StoryTelling.Compiler.JS.SceneJS;
 import rus.logovo.StoryTelling.StoryTelling.DialogEventHandler;
 
 public class RestartStoryItems extends Item {
-    private static final File rootJson = new File(DialogEventHandler.baseDir, "root.json");
+    private static File rootJson;
 
     public RestartStoryItems(Item.Properties properties) {
         super(properties);
@@ -32,6 +33,8 @@ public class RestartStoryItems extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         if (!level.isClientSide() && hand == InteractionHand.MAIN_HAND) {
+            // Инициализируем путь к root.json перед использованием
+            rootJson = new File("saves/" + StoryTelling.serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling/root.json");
             restartStory();
         }
         return super.use(level, player, hand);
@@ -47,7 +50,7 @@ public class RestartStoryItems extends Item {
                 RhinoLauncher.main(storyValue);
             }
         } catch (Exception e) {
-            System.err.println("Error processing root.json: " + e.getMessage());
+            Minecraft.getInstance().player.sendSystemMessage(Component.literal(ChatFormatting.RED + "Error processing root.json: " + e.getMessage()));
         }
     }
 

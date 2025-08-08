@@ -28,6 +28,7 @@ import rus.logovo.StoryTelling.Compiler.JS.CameraJS;
 import rus.logovo.StoryTelling.Compiler.JS.EventManagerJS;
 import rus.logovo.StoryTelling.Compiler.JS.NpcJS;
 import rus.logovo.StoryTelling.Compiler.JS.SceneJS;
+import rus.logovo.StoryTelling.StoryTelling;
 
 public class TextEditWithFileList extends Screen {
     private static final int AVATAR_SIZE = 24;
@@ -71,7 +72,7 @@ public class TextEditWithFileList extends Screen {
     private ScriptNode hoveredNode = null;
     private int hoveredButton = -1;
     private int lineHeight;
-    private File scriptsFolder = new File("StoryTelling");
+    private File scriptsFolder = new File("saves/" + StoryTelling.serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling");
     private final Map<String, Set<String>> syntaxColors = new HashMap<>();
     private long lastAutoSave = 0L;
     private boolean showSavedIndicator = false;
@@ -104,25 +105,12 @@ public class TextEditWithFileList extends Screen {
         super(Component.literal("Редактор скриптов"));
         if (!this.scriptsFolder.exists()) {
             this.scriptsFolder.mkdirs();
-            this.createSampleStructure();
         }
 
         this.rootNode = new ScriptNode(this.scriptsFolder, "", null);
         this.buildTree(this.rootNode);
         this.loadSyntaxColors();
         this.saveToHistory(); // Сохраняем начальное состояние
-    }
-
-    private void createSampleStructure() {
-        try {
-            File charactersDir = new File(this.scriptsFolder, "characters");
-            charactersDir.mkdir();
-            Files.write(new File(this.scriptsFolder, "main.js").toPath(), Collections.singletonList("// Главный скрипт сцены"));
-            Files.write(new File(charactersDir, "hero.js").toPath(), Collections.singletonList("// Скрипт персонажа героя"));
-            Files.write(new File(charactersDir, "npc.js").toPath(), Collections.singletonList("// Скрипт NPC"));
-        } catch (IOException e) {
-            System.err.println("Ошибка создания структуры: " + e.getMessage());
-        }
     }
 
     private void loadFile() {
@@ -395,6 +383,9 @@ public class TextEditWithFileList extends Screen {
         } else if (!this.isSaved) {
             this.font.draw(poseStack, "● Не сохранено", statusX, statusY, UNSAVED_COLOR);
         }
+        if (Screen.hasControlDown()) {
+            this.font.draw(poseStack, "Ctrl+Del: Удалить строку", 350, 15, 0xFFFFFF);
+        }
     }
 
     private void renderIconButton(PoseStack poseStack, int x, int y, ResourceLocation icon, int buttonId, int mouseX, int mouseY) {
@@ -445,39 +436,147 @@ public class TextEditWithFileList extends Screen {
 
     private void drawColoredLine(PoseStack poseStack, String line, int x, int y) {
         int offsetX = x;
-        String[] tokens = line.split("(?<=\\s)|(?= )");
+        // Обновленное регулярное выражение, которое не разбивает строки в кавычках
+        String[] tokens = line.split("(?=(\"[^\"]*\"|'[^']*'|//|\\s|\\b-?\\d+\\b|\\[|\\]|\\(|\\)|,|;|\\.|=>|\\{|\\}))|(?<=\\s|\\b-?\\d+\\b|\\[|\\]|\\(|\\)|,|;|\\.|=>|\\{|\\})");
 
-        for(String token : tokens) {
-            if (!token.isEmpty()) {
-                Color color = Color.WHITE;
-                if (token.matches("\\b(function|var|let|const|if|else|for|while|return|new)\\b")) {
-                    color = new Color(5676246);
-                } else if (!token.matches("\".*\"") && !token.matches("'.*'")) {
-                    if (token.startsWith("//")) {
-                        color = new Color(6986069);
-                    } else if (token.matches("\\b\\d+\\.?\\d*\\b")) {
-                        color = new Color(11914920);
-                    } else if (token.matches("[\\+\\-\\*/=<>!&|\\^%~]")) {
-                        color = new Color(13948116);
-                    } else if (token.matches("[\\(\\)\\[\\]{}]")) {
-                        color = new Color(16766720);
-                    } else {
-                        color = this.syntaxColors.entrySet().stream()
-                                .filter(e -> e.getValue().contains(token))
-                                .findFirst()
-                                .map(e -> this.getColorByName(e.getKey()))
-                                .orElse(Color.WHITE);
-                    }
-                } else {
-                    color = new Color(13537656);
-                }
+        for (String token : tokens) {
+            if (token.isEmpty()) continue;
 
-                this.font.draw(poseStack, token, offsetX, y, -16777216 | color.getRGB());
-                offsetX += this.font.width(token);
+            Color color = Color.WHITE;
+
+            // Строки в кавычках (включая точки внутри них)
+            if ((token.startsWith("'") && token.endsWith("'")) ||
+                    (token.startsWith("\"") && token.endsWith("\""))) {
+                color = new Color(0xCE9178); // Оранжевый
             }
+            // Остальные правила подсветки...
+            else if (token.equals("Entity")) {
+                color = new Color(0x4EC9B0);
+            }
+            else if (token.startsWith("npc")) {
+                color = new Color(0x4EC9B0);
+            }
+            // String highlighting (fully)
+            else if ((token.startsWith("'") && token.endsWith("'")) ||
+                    (token.startsWith("\"") && token.endsWith("\""))) {
+                color = new Color(0xCE9178); // Orange
+            }
+            // Number highlighting
+            else if (token.matches("-?\\d+")) {
+                color = new Color(0xB5CEA8); // Green
+            }
+            // Square brackets
+            else if (token.equals("[") || token.equals("]")) {
+                color = new Color(0xDCDCAA); // Yellow
+            }
+            // Parentheses and semicolon combinations
+            else if (token.equals(");")) {
+                // Draw ")" in yellow and ";" in white
+                this.font.draw(poseStack, ")", offsetX, y, -16777216 | new Color(0xDCDCAA).getRGB());
+                offsetX += this.font.width(")");
+                this.font.draw(poseStack, ";", offsetX, y, -16777216 | Color.WHITE.getRGB());
+                offsetX += this.font.width(";");
+                continue;
+            }
+            // Arrow function
+            else if (token.equals("=>")) {
+                color = new Color(0x569CD6); // Blue
+            }
+            // Curly braces
+            else if (token.equals("{") || token.equals("}")) {
+                color = new Color(0xDCDCAA); // Yellow
+            }
+            // Single parentheses
+            else if (token.equals("(") || token.equals(")")) {
+                color = new Color(0xDCDCAA); // Yellow
+            }
+            // Dots
+            else if (token.equals(".")) {
+                color = new Color(0xD4D4D4); // Light gray
+            }
+            // Other symbols
+            else if (token.equals(",") || token.equals(";")) {
+                color = Color.WHITE;
+            }
+            // new keyword
+            else if (token.equals("new")) {
+                color = new Color(0x569CD6); // Blue
+            }
+            else if (HIGHLIGHTED_FUNCTIONS.contains(token)) {
+                color = new Color(0x4EC9B0); // Teal
+            }
+
+            this.font.draw(poseStack, token, offsetX, y, -16777216 | color.getRGB());
+            offsetX += this.font.width(token);
         }
     }
 
+    private void handleBackspace() {
+        if (this.hasSelection()) {
+            saveToHistory();
+            this.deleteSelection();
+        } else {
+            // Add bounds checking
+            if (this.cursorLine >= 0 && this.cursorLine < this.lines.size()) {
+                StringBuilder currentLine = this.lines.get(this.cursorLine);
+
+                if (this.cursorCol > 0) {
+                    saveToHistory();
+                    // Check if we can delete the character
+                    if (currentLine.length() > 0 && this.cursorCol <= currentLine.length()) {
+                        currentLine.deleteCharAt(this.cursorCol - 1);
+                        this.cursorCol--;
+                    }
+                } else if (this.cursorLine > 0) {
+                    saveToHistory();
+                    // Merge with previous line
+                    StringBuilder prevLine = this.lines.get(this.cursorLine - 1);
+                    this.cursorCol = prevLine.length();
+                    prevLine.append(currentLine);
+                    this.lines.remove(this.cursorLine);
+                    this.cursorLine--;
+                }
+                this.ensureCursorVisible();
+                this.isSaved = false;
+            }
+            else if (!this.lines.isEmpty()) {
+            }
+        }
+        if (this.lines.isEmpty()) {
+            this.lines.add(new StringBuilder());
+            this.cursorLine = 0;
+            this.cursorCol = 0;
+        }
+    }
+    private static final Set<String> HIGHLIGHTED_FUNCTIONS = Set.of(
+            // Entity/NPC functions
+            "npc","getNpc","Rest","scene","time",
+            "say", "setHeal", "getHeal", "setName", "getName", "kill",
+            "getX", "getY", "getZ", "moveStop", "moveTo", "teleport", "setTexture",
+            "setGeo", "playAnim", "stopAnim", "addCircleTrigger", "deleteCircleTrigger",
+            "event", "removeEvent", "checkPlayerBackAtNpc", "delete", "getEntity",
+            "lookAtPosition",
+
+            // Player functions
+            "player",
+            "getRotationYaw", "scanForChest", "removeItemsFromChest", "scanForBlock",
+            "getItemPlayer", "hasItemInInventory", "giveItem", "getPlayerName",
+            "getPlayer",
+
+            // Screen/UI functions
+            "getScreen", "Screen", "show",
+
+            // Camera functions
+            "camera",
+
+            // System functions
+            "require", "getEvManager",
+
+            // API classes
+            "PlayerJS", "SceneJS", "NpcJS", "ApiJS", "CameraJS", "QuestJS",
+            "EventManagerJS", "RestJS", "ScreenJS", "AutomobilityJS", "OverlayJS",
+            "ParticleJS", "SoundJS", "TimeJS"
+    );
     private Color getColorByName(String name) {
         switch (name.toUpperCase()) {
             case "RED":
@@ -596,6 +695,17 @@ public class TextEditWithFileList extends Screen {
                     this.cursorTimer = 0;
                     this.showCursor = true;
                     return true;
+                } else {
+                    // Клик по пустому месту ниже последней строки
+                    if (!this.lines.isEmpty()) {
+                        this.clearSelection();
+                        this.cursorLine = this.lines.size() - 1;
+                        this.cursorCol = this.lines.get(this.cursorLine).length();
+                        this.ensureCursorVisible();
+                        this.cursorTimer = 0;
+                        this.showCursor = true;
+                        return true;
+                    }
                 }
             }
 
@@ -727,29 +837,32 @@ public class TextEditWithFileList extends Screen {
 
     private int getCursorPositionFromMouse(double mouseX, double mouseY) {
         int editorStartX = 308;
-        if (this.cursorLine >= this.lines.size()) {
+        if (this.lines.isEmpty()) {
             return 0;
-        } else {
-            String line = this.lines.get(this.cursorLine).toString();
-            double relativeX = mouseX - editorStartX;
-            int lineWidth = this.font.width(line);
-
-            // Если клик за пределами текста - возвращаем конец строки
-            if (relativeX > lineWidth) {
-                return line.length();
-            }
-
-            int currentWidth = 0;
-            for(int i = 0; i < line.length(); ++i) {
-                int charWidth = this.font.width(line.substring(i, i + 1));
-                if (relativeX < currentWidth + charWidth / 2) {
-                    return i;
-                }
-                currentWidth += charWidth;
-            }
-
-            return line.length();
         }
+
+        // Ограничиваем курсор в пределах строк
+        int line = Math.min(this.scrollOffset + (int)((mouseY - 40) / this.lineHeight),
+                this.lines.size() - 1);
+        String lineText = this.lines.get(line).toString();
+        double relativeX = mouseX - editorStartX;
+        int lineWidth = this.font.width(lineText);
+
+        // Если клик за пределами текста - возвращаем конец строки
+        if (relativeX > lineWidth) {
+            return lineText.length();
+        }
+
+        int currentWidth = 0;
+        for(int i = 0; i < lineText.length(); ++i) {
+            int charWidth = this.font.width(lineText.substring(i, i + 1));
+            if (relativeX < currentWidth + charWidth / 2) {
+                return i;
+            }
+            currentWidth += charWidth;
+        }
+
+        return lineText.length();
     }
 
     @Override
@@ -773,6 +886,13 @@ public class TextEditWithFileList extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (this.selectedNode != null && !this.selectedNode.isDirectory) {
+            if (Screen.hasControlDown()) {
+                switch (keyCode) {
+                    case 261: // DEL (Delete key)
+                        this.deleteCurrentLine();
+                        return true;
+                }
+            }
             switch (keyCode) {
                 case 65: // A
                     if (Screen.hasControlDown()) {
@@ -845,12 +965,34 @@ public class TextEditWithFileList extends Screen {
                     break;
                 case 265: // Up
                     this.moveUp();
+
             }
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
+    private void deleteCurrentLine() {
+        if (this.lines.isEmpty()) return;
 
+        saveToHistory();
+
+        if (this.hasSelection()) {
+            this.deleteSelection();
+        } else {
+            this.lines.remove(this.cursorLine);
+
+            // Если удалили последнюю строку - добавляем новую пустую
+            if (this.lines.isEmpty()) {
+                this.lines.add(new StringBuilder());
+            }
+
+            // Корректируем позицию курсора
+            this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
+            this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
+            this.clearSelection();
+            this.isSaved = false;
+        }
+    }
     private void undo() {
         if (historyPointer > 0) {
             historyPointer--;
@@ -1096,24 +1238,6 @@ public class TextEditWithFileList extends Screen {
         this.isSaved = false;
     }
 
-    private void handleBackspace() {
-        if (this.hasSelection()) {
-            saveToHistory();
-            this.deleteSelection();
-        } else {
-            if (this.cursorCol > 0) {
-                saveToHistory();
-                this.lines.get(this.cursorLine).deleteCharAt(--this.cursorCol);
-            } else if (this.cursorLine > 0) {
-                saveToHistory();
-                this.cursorCol = this.lines.get(this.cursorLine - 1).length();
-                this.lines.get(this.cursorLine - 1).append(this.lines.remove(this.cursorLine));
-                this.cursorLine--;
-            }
-            this.ensureCursorVisible();
-            this.isSaved = false;
-        }
-    }
     private void insertTab() {
         saveToHistory();
         this.lines.get(this.cursorLine).insert(this.cursorCol, "    ");
@@ -1160,6 +1284,7 @@ public class TextEditWithFileList extends Screen {
             this.clearSelection();
         } else {
             StringBuilder currentLine = this.lines.get(this.cursorLine);
+            // Можно переместиться за последний символ в строке
             if (this.cursorCol < currentLine.length()) {
                 this.cursorCol++;
             } else if (this.cursorLine < this.lines.size() - 1) {
@@ -1173,16 +1298,24 @@ public class TextEditWithFileList extends Screen {
     private void moveDown() {
         if (this.cursorLine < this.lines.size() - 1) {
             this.cursorLine++;
+            // При переходе на следующую строку курсор не должен выходить за ее пределы
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
+        } else {
+            // Если уже на последней строке - можно переместиться в конец
+            this.cursorCol = this.lines.get(this.cursorLine).length();
         }
     }
 
     private void moveUp() {
         if (this.cursorLine > 0) {
             this.cursorLine--;
+            // При переходе на предыдущую строку курсор не должен выходить за ее пределы
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
+        } else {
+            // Если уже на первой строке - можно переместиться в начало
+            this.cursorCol = 0;
         }
     }
 
@@ -1200,15 +1333,30 @@ public class TextEditWithFileList extends Screen {
         if (this.selectedNode != null && !this.selectedNode.isDirectory
                 && !Character.isISOControl(codePoint)) {
 
-            // Добавьте эту проверку
+            // Обновленный блок: сначала обрабатываем выделение
             if (this.hasSelection()) {
                 this.deleteSelection();
-            } else {
-                this.saveToHistory();
+                // После удаления выделения нужно обновить текущую строку
+                this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
+                StringBuilder currentLineAfterDelete = this.lines.get(this.cursorLine);
+                this.cursorCol = Math.min(this.cursorCol, currentLineAfterDelete.length());
             }
 
+            // Если файл пустой - добавляем строку
+            if (this.lines.isEmpty()) {
+                this.lines.add(new StringBuilder());
+                this.cursorLine = 0;
+                this.cursorCol = 0;
+            }
+
+            // Получаем актуальную строку после всех операций
+            this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
+            StringBuilder currentLine = this.lines.get(this.cursorLine);
+            this.cursorCol = Math.min(this.cursorCol, currentLine.length());
+
             char c = this.capsLock ? Character.toUpperCase(codePoint) : codePoint;
-            this.lines.get(this.cursorLine).insert(this.cursorCol++, c);
+            currentLine.insert(this.cursorCol, c);
+            this.cursorCol++;
             this.isSaved = false;
             return true;
         }
