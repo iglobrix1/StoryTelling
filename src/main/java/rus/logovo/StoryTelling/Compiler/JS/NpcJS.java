@@ -14,6 +14,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -45,9 +46,9 @@ public class NpcJS extends ScriptableObject {
     public String getClassName() {
         return "npc";
     }
-
     @JSConstructor
-    public void jsConstructor(int id, String name, double x, double y, double z, Object resources) {
+    public void jsConstructor(int id, String name, double x, double y, double z, Object resources,
+                              double health, double attackDamage, double movementSpeed, double followRange) {
         if (name != null && name.startsWith("{NPC}")) {
             name = name.substring(5).trim();
         }
@@ -80,6 +81,13 @@ public class NpcJS extends ScriptableObject {
             this.npcEntity.setInvulnerable(true);
             this.npcEntity.setNpcId(id);
 
+            // Устанавливаем атрибуты
+            this.npcEntity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
+            this.npcEntity.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(attackDamage);
+            this.npcEntity.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(movementSpeed);
+            this.npcEntity.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(followRange);
+            this.npcEntity.setHealth((float)health);
+
             npcMap.put(id, this);
             allNpcs.add(this);
 
@@ -111,8 +119,51 @@ public class NpcJS extends ScriptableObject {
                 StoryTelling.serverPlayer.sendSystemMessage(Component.literal("NPC creation failed: " + e.getMessage()));
             }
         }
-  }
+    }
 
+    @JSConstructor
+    public void jsConstructor(int id, String name, double x, double y, double z, Object resources) {
+        jsConstructor(id, name, x, y, z, resources, 20.0, 0.3, 0.3, 16.0);
+    }
+
+    @JSFunction
+    public void setHeal(double health) {
+        try {
+            if (this.npcEntity != null) {
+                this.npcEntity.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
+                this.npcEntity.setHealth((float)health);
+            }
+        } catch (Exception e) {
+            LOGGER.error("Error setting NPC health", e);
+        }
+    }
+    @JSFunction
+    public void setName(String name) {
+        try {
+            if (this.npcEntity != null) {
+                // Удаляем префикс {NPC} если он есть
+                if (name != null && name.startsWith("{NPC}")) {
+                    name = name.substring(5).trim();
+                }
+                this.npcEntity.setCustomName(Component.literal(name));
+            }
+        } catch (Exception e) {
+            LOGGER.error("Error setting NPC name", e);
+        }
+    }
+
+    @JSFunction
+    public String getName() {
+        try {
+            if (this.npcEntity != null && this.npcEntity.getCustomName() != null) {
+                return this.npcEntity.getCustomName().getString();
+            }
+            return "";
+        } catch (Exception e) {
+            LOGGER.error("Error getting NPC name", e);
+            return "";
+        }
+    }
     @JSFunction
     public void stopAnim() {
         try {

@@ -3,6 +3,7 @@ package rus.logovo.StoryTelling.Compiler;
 import net.minecraft.network.chat.Component;
 import org.mozilla.javascript.*;
 import rus.logovo.StoryTelling.Compiler.JS.*;
+import rus.logovo.StoryTelling.Entity.custom.NPCEntity;
 import rus.logovo.StoryTelling.Overlay.BlackOverlay;
 import rus.logovo.StoryTelling.StoryTelling;
 
@@ -15,8 +16,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static rus.logovo.StoryTelling.StoryTelling.serverPlayer;
+
 public class RhinoLauncher {
-    private static final String MODULES_DIR = "StoryTelling/module/";
+    private static final String MODULES_DIR = "saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling/module/";
     private static final Class<?>[] API_CLASSES = {
             PlayerJS.class,
             SceneJS.class,
@@ -90,20 +93,30 @@ public class RhinoLauncher {
 
                     double x = args.length > 2 && args[2] instanceof Number ?
                             ((Number)args[2]).doubleValue() :
-                            (StoryTelling.serverPlayer != null ? StoryTelling.serverPlayer.getX() : 0);
+                            (serverPlayer != null ? serverPlayer.getX() : 0);
 
                     double y = args.length > 3 && args[3] instanceof Number ?
                             ((Number)args[3]).doubleValue() :
-                            (StoryTelling.serverPlayer != null ? StoryTelling.serverPlayer.getY() : 0);
+                            (serverPlayer != null ? serverPlayer.getY() : 0);
 
                     double z = args.length > 4 && args[4] instanceof Number ?
                             ((Number)args[4]).doubleValue() :
-                            (StoryTelling.serverPlayer != null ? StoryTelling.serverPlayer.getZ() : 0);
+                            (serverPlayer != null ? serverPlayer.getZ() : 0);
 
                     Object resources = args.length > 5 ? args[5] : null;
 
+                    // Получаем параметры атрибутов (здоровье, урон, скорость, радиус следования)
+                    double health = args.length > 6 && args[6] instanceof Number ?
+                            ((Number)args[6]).doubleValue() : 20.0;
+                    double attackDamage = args.length > 7 && args[7] instanceof Number ?
+                            ((Number)args[7]).doubleValue() : 0.3;
+                    double movementSpeed = args.length > 8 && args[8] instanceof Number ?
+                            ((Number)args[8]).doubleValue() : 0.3;
+                    double followRange = args.length > 9 && args[9] instanceof Number ?
+                            ((Number)args[9]).doubleValue() : 16.0;
+
                     NpcJS npc = new NpcJS();
-                    npc.jsConstructor(id, name, x, y, z, resources);
+                    npc.jsConstructor(id, name, x, y, z, resources, health, attackDamage, movementSpeed, followRange);
                     return createNpcProxy(cx, scope, npc);
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -112,7 +125,6 @@ public class RhinoLauncher {
             }
         });
 
-        // Add Entity class to the global scope
         scope.put("Entity", scope, entityClass);
     }
 
@@ -152,7 +164,28 @@ public class RhinoLauncher {
             }
             return null;
         });
+        addProxyFunction(proxy, "setHeal", args -> {
+            if (args.length > 0 && args[0] instanceof Number) {
+                npc.setHeal(((Number)args[0]).doubleValue());
+            }
+            return null;
+        });
 
+        addProxyFunction(proxy, "getHeal", args -> {
+            return npc.getEntity() != null ?
+                    ((NPCEntity)npc.getEntity()).getHealth() :
+                    0.0;
+        });
+        addProxyFunction(proxy, "setName", args -> {
+            if (args.length > 0 && args[0] instanceof String) {
+                npc.setName((String)args[0]);
+            }
+            return null;
+        });
+
+        addProxyFunction(proxy, "getName", args -> {
+            return npc.getName();
+        });
         addProxyFunction(proxy, "kill", args -> {
             npc.kill();
             return null;
@@ -424,7 +457,7 @@ public class RhinoLauncher {
     }
 
     private static void loadScript(String relativePath, Context context, Scriptable scope) throws Exception {
-        String jsCode = new String(Files.readAllBytes(Paths.get("StoryTelling/" + relativePath)));
-        context.evaluateString(scope, jsCode, "StoryTelling/" + relativePath, 1, null);
+        String jsCode = new String(Files.readAllBytes(Paths.get("saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling/" + relativePath)));
+        context.evaluateString(scope, jsCode, "saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling/" + relativePath, 1, null);
     }
 }

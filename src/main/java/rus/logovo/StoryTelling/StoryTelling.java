@@ -13,6 +13,7 @@ import java.nio.file.StandardCopyOption;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.EntityRenderers;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -37,12 +38,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.mixin.Mixins;
 import rus.logovo.StoryTelling.Command.StoryCommand;
-import rus.logovo.StoryTelling.Compiler.JS.CameraJS;
-import rus.logovo.StoryTelling.Compiler.JS.EventManagerJS;
-import rus.logovo.StoryTelling.Compiler.JS.NpcJS;
-import rus.logovo.StoryTelling.Compiler.JS.SceneJS;
 import rus.logovo.StoryTelling.Compiler.RhinoLauncher;
-import rus.logovo.StoryTelling.Dialog.Quest.Quest;
 import rus.logovo.StoryTelling.Dialog.Quest.QuestBookScreen;
 import rus.logovo.StoryTelling.Dialog.Quest.QuestManager;
 import rus.logovo.StoryTelling.Dialog.TextEdit.TextEditWithFileList;
@@ -64,34 +60,29 @@ public class StoryTelling {
     public StoryTelling() {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
-        // Register setup methods
         modEventBus.addListener(this::setup);
         modEventBus.addListener(this::clientSetup);
-        modEventBus.addListener(this::onClientSetup);
 
-        // Register registries
         ModEntityTypes.register(modEventBus);
         ModItems.register(modEventBus);
         TimeEffect.register(modEventBus);
 
-        // Register event handlers
         MinecraftForge.EVENT_BUS.register(TimeEffect.class);
         MinecraftForge.EVENT_BUS.register(ClientScreenHandler.class);
 
-        // Initialize mixins
         MixinBootstrap.init();
         Mixins.addConfiguration("storytelling.mixins.json");
-
-        // Initialize GeckoLib
         GeckoLib.initialize();
     }
 
     private void setup(FMLCommonSetupEvent event) {
+        MinecraftForge.EVENT_BUS.register(new DialogEventHandler());
         System.out.println("[StoryTelling] Network setup complete");
     }
 
     private void clientSetup(FMLClientSetupEvent event) {
         QuestManager.loadQuests();
+        System.err.println(getAsciiArt());
     }
 
     public void onClientSetup(FMLClientSetupEvent event) {
@@ -125,45 +116,40 @@ public class StoryTelling {
         }
     }
 
-    @Mod.EventBusSubscriber
+    @Mod.EventBusSubscriber(modid = MODID)
     public static class DialogEventHandler {
         public static final Gson gson = new Gson();
         public static JsonObject rootObject;
-        public static final File baseDir = new File("StoryTelling");
+        public static File baseDir; // Теперь не final, инициализируем позже
+
+        @SubscribeEvent
+        public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
+            if (event.getEntity() instanceof ServerPlayer) {
+                serverPlayer = (ServerPlayer) event.getEntity();
+                baseDir = new File("saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling");
+                createScriptFiles();
+            }
+        }
 
         @SubscribeEvent
         public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-            if (!event.getLevel().isClientSide()) {
-                Player player = event.getEntity();
-                if (player instanceof ServerPlayer) {
-                    ServerPlayer serverPlayer = (ServerPlayer) player;
-                    if (event.getHand() == InteractionHand.MAIN_HAND) {
-                        Entity target = event.getTarget();
-                        if (target instanceof NPCEntity) {
-                            NPCEntity npcEntity = (NPCEntity) target;
-                            ItemStack itemInHand = serverPlayer.getMainHandItem();
-                            if (itemInHand.getItem() == ModItems.DELETE_NPC.get()) {
-                                npcEntity.remove(Entity.RemovalReason.DISCARDED);
-                            }
+            if (!event.getLevel().isClientSide() && event.getEntity() instanceof ServerPlayer) {
+                ServerPlayer player = (ServerPlayer) event.getEntity();
+                if (event.getHand() == InteractionHand.MAIN_HAND) {
+                    Entity target = event.getTarget();
+                    if (target instanceof NPCEntity) {
+                        ItemStack itemInHand = player.getMainHandItem();
+                        if (itemInHand.getItem() == ModItems.DELETE_NPC.get()) {
+                            target.remove(Entity.RemovalReason.DISCARDED);
                         }
                     }
                 }
             }
         }
 
-        @SubscribeEvent
-        public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
-            if (event.getEntity() instanceof ServerPlayer) {
-                StoryTelling.serverPlayer = (ServerPlayer) event.getEntity();
-                createScriptFiles();
-            }
-        }
-
-        @SubscribeEvent
-        public static void onBlockBreak(BlockEvent.BreakEvent event) {
-        }
-
         private static void createScriptFiles() {
+            if (baseDir == null) return;
+
             if (!baseDir.exists()) {
                 baseDir.mkdirs();
             }

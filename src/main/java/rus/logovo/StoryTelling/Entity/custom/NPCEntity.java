@@ -82,12 +82,27 @@ public class NPCEntity extends PathfinderMob implements IAnimatable {
         this.setTexture(texture);
     }
 
-    public static AttributeSupplier setAttributes() {
+    public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
                 .add(Attributes.ATTACK_DAMAGE, 0.3)
-                .add(Attributes.MOVEMENT_SPEED, 0.3f)
-                .add(Attributes.FOLLOW_RANGE, 16.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.3)
+                .add(Attributes.FOLLOW_RANGE, 16.0);
+    }
+
+    // Для совместимости оставьте старый метод
+    public static AttributeSupplier setAttributes() {
+        return createAttributes().build();
+    }
+
+    // Новый метод с параметрами
+    public static AttributeSupplier setAttributes(double health, double attackDamage,
+                                                  double movementSpeed, double followRange) {
+        return createAttributes()
+                .add(Attributes.MAX_HEALTH, health)
+                .add(Attributes.ATTACK_DAMAGE, attackDamage)
+                .add(Attributes.MOVEMENT_SPEED, movementSpeed)
+                .add(Attributes.FOLLOW_RANGE, followRange)
                 .build();
     }
 

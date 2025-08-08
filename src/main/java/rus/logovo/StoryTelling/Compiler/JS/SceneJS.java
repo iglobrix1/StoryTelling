@@ -11,15 +11,13 @@ import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Function;
 import org.mozilla.javascript.Scriptable;
 
-@EventBusSubscriber
 public class SceneJS {
-    public static final String id = "scene";
+    public static String id = "scene";
     private static final Queue<ScheduledAction> actionQueue = new LinkedList<>();
     private static boolean isRunning = false;
-    private static boolean isSceneActionRunning = false;
-
     private final Context context;
     private final Scriptable scope;
+    private static boolean isSceneActionRunning = false;
 
     public SceneJS(Context context, Scriptable scope) {
         this.context = context;
@@ -27,17 +25,25 @@ public class SceneJS {
     }
 
     public SceneJS time(Function callback, Object[] args) {
-        int delaySeconds = (Integer)Context.jsToJava(args[0], Integer.class);
-        int delayMillis = delaySeconds * 1000;
+        int delaySeconds = (Integer) Context.jsToJava(args[0], Integer.class);
+        int delayTicks = delaySeconds * 20;
 
-        new Thread(() -> {
+        actionQueue.add(new ScheduledAction(delayTicks, () -> {
             try {
-                Thread.sleep(delayMillis);
+                isSceneActionRunning = true;
                 callback.call(this.context, this.scope, this.scope, new Object[0]);
             } catch (Exception e) {
                 e.printStackTrace();
+            } finally {
+                isSceneActionRunning = false;
+                this.runNext();
             }
-        }).start();
+        }));
+
+        if (!isRunning) {
+            isRunning = true;
+            this.runNext();
+        }
 
         return this;
     }
@@ -73,36 +79,30 @@ public class SceneJS {
         }
     }
 
+    @EventBusSubscriber
     public static class DelayedTask {
-        private static final ConcurrentLinkedQueue<QueuedTask> tasks = new ConcurrentLinkedQueue<>();
-        private static boolean isSimulating = false;
+        static final ConcurrentLinkedQueue<QueuedTask> tasks = new ConcurrentLinkedQueue<>();
 
         public static void queue(int delayTicks, Runnable task) {
             tasks.add(new QueuedTask(delayTicks, task));
-            if (!isSimulating) {
-                simulateTicks();
-            }
         }
 
-        private static void simulateTicks() {
-            isSimulating = true;
-            new Thread(() -> {
-                while (!tasks.isEmpty()) {
-                    try {
-                        Thread.sleep(50); // Примерно 1 тик Minecraft (20 тиков/сек)
-                        for (QueuedTask task : tasks) {
-                            if (--task.ticksLeft <= 0) {
-                                task.task.run();
-                                tasks.remove(task);
-                                break;
-                            }
-                        }
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
+        public static void clear() {
+            tasks.clear();
+        }
+
+        @SubscribeEvent
+        public static void onServerTick(TickEvent.ServerTickEvent event) {
+            if (event.phase == Phase.END) {
+                for (QueuedTask task : tasks) {
+                    task.ticksLeft--;
+                    if (task.ticksLeft <= 0) {
+                        task.task.run();
+                        tasks.remove(task);
+                        break;
                     }
                 }
-                isSimulating = false;
-            }).start();
+            }
         }
 
         private static class QueuedTask {

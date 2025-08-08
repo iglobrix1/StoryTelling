@@ -1,6 +1,10 @@
 package rus.logovo.StoryTelling.Compiler.JS;
 
+import journeymap.client.api.util.UIState;
 import journeymap.client.data.WorldData;
+import journeymap.client.ui.component.JmUI;
+import journeymap.common.Journeymap;
+import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -100,7 +104,14 @@ public class ApiJS {
     public String getWorldName() {
         return StoryTelling.serverPlayer.level.getServer().getWorldData().getLevelName();
     }
-
+    public static String getTime() {
+        if (StoryTelling.serverPlayer != null && StoryTelling.serverPlayer.level != null) {
+            String fullTime = WorldData.getGameTime();
+            return fullTime != null ? fullTime.split(" ")[0] : "00:00";
+        } else {
+            return "00:00";
+        }
+    }
     public void setBlock(String blockId, int x, int y, int z) {
         BlockPos pos = new BlockPos(x, y, z);
         if (!isInProtectedArea(pos)) {
@@ -187,16 +198,6 @@ public class ApiJS {
     public void test() {
         System.out.println("T");
     }
-
-    public static String getTime() {
-        if (StoryTelling.serverPlayer != null && StoryTelling.serverPlayer.level != null) {
-            String fullTime = WorldData.getGameTime();
-            return fullTime != null ? fullTime.split(" ")[0] : "00:00";
-        } else {
-            return "00:00";
-        }
-    }
-
     public void createItem(String itemId, double x, double y, double z, boolean canPickup) {
         if (StoryTelling.serverPlayer != null && !StoryTelling.serverPlayer.level.isClientSide()) {
             ResourceLocation location = new ResourceLocation(itemId);

@@ -29,11 +29,13 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 
+import static rus.logovo.StoryTelling.StoryTelling.serverPlayer;
+
 public class StoryCommand {
     private static final SuggestionProvider<CommandSourceStack> STORY_FILE_SUGGESTIONS =
             (context, builder) -> {
                 MinecraftServer server = context.getSource().getServer();
-                File storyDir = new File(server.getServerDirectory(), "StoryTelling");
+                File storyDir = new File(server.getServerDirectory(), "saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling");
                 if (storyDir.exists() && storyDir.isDirectory()) {
                     collectScripts(storyDir, "", builder);
                 }
@@ -145,7 +147,7 @@ public class StoryCommand {
     }
 
     private static File getStoryDirectory(MinecraftServer server) {
-        return new File(server.getServerDirectory(), "StoryTelling");
+        return new File(server.getServerDirectory(), "saves/" + serverPlayer.level.getServer().getWorldData().getLevelName() + "/StoryTelling");
     }
 
     private static void collectScripts(File directory, String relativePath, SuggestionsBuilder builder) {
