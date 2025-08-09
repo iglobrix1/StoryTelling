@@ -61,12 +61,11 @@ public class TextEditWithFileList extends Screen {
     private static final int UNSAVED_COLOR = -43691;
     private static final int SAVED_COLOR = -11141291;
     private static final int SELECTION_COLOR = 1999857322;
-    private static final ResourceLocation FOLDER_OPEN_ICON = new ResourceLocation("storytelling", "textures/gui/folder_open.png");
-    private static final ResourceLocation FOLDER_CLOSED_ICON = new ResourceLocation("storytelling", "textures/gui/folder_open.png");
-    private static final ResourceLocation FILE_ICON = new ResourceLocation("storytelling", "textures/gui/file_js.png");
-    private static final ResourceLocation START_BUTTON = new ResourceLocation("storytelling", "textures/gui/start_button.png");
-    private static final ResourceLocation SAVE_BUTTON = new ResourceLocation("storytelling", "textures/gui/save_button.png");
-
+    private static final ResourceLocation FOLDER_OPEN_ICON = new ResourceLocation("storytelling:textures/gui/folder_open.png");
+    private static final ResourceLocation FOLDER_CLOSED_ICON = new ResourceLocation("storytelling:textures/gui/folder_open.png");
+    private static final ResourceLocation FILE_ICON = new ResourceLocation("storytelling:textures/gui/file_js.png");
+    private static final ResourceLocation START_BUTTON = new ResourceLocation("storytelling:textures/gui/start_button.png");
+    private static final ResourceLocation SAVE_BUTTON = new ResourceLocation("storytelling:textures/gui/save_button.png");
     private ScriptNode rootNode;
     private ScriptNode selectedNode = null;
     private final List<StringBuilder> lines = new ArrayList<>();
@@ -106,11 +105,10 @@ public class TextEditWithFileList extends Screen {
     private boolean showRunMessage = false;
     private long runMessageTime = 0L;
     private String runMessage = "";
-    private final List<List<StringBuilder>> history = new ArrayList<>();
     private int historyPointer = -1;
     private static final int MAX_HISTORY_SIZE = 100;
     private int lastScrollbarY = 0; // Добавлена недостающая переменная
-
+    private final List<EditorState> history = new ArrayList<>();
     public TextEditWithFileList() {
         super(Component.literal("Редактор скриптов"));
         if (!this.scriptsFolder.exists()) {
@@ -274,11 +272,14 @@ public class TextEditWithFileList extends Screen {
     public void render(PoseStack poseStack, int mouseX, int mouseY, float partialTicks) {
         this.renderBackground(poseStack);
         fill(poseStack, 0, 0, this.width, this.height, BACKGROUND_COLOR);
-        this.renderFileTree(poseStack, mouseX, mouseY, partialTicks); // Updated this line
+        this.renderFileTree(poseStack, mouseX, mouseY, partialTicks);
         this.renderEditorArea(poseStack, mouseX, mouseY);
         this.renderTextSelection(poseStack);
         this.renderToolbar(poseStack, mouseX, mouseY);
-
+        if (!lines.isEmpty()) {
+            this.renderTextSelection(poseStack);
+        }
+        this.renderToolbar(poseStack, mouseX, mouseY);
         if (notificationAlpha > 0) {
             int messageWidth = font.width(runMessage);
             int x = (width - messageWidth) / 2;
@@ -296,10 +297,23 @@ public class TextEditWithFileList extends Screen {
     }
 
     private void renderTextSelection(PoseStack poseStack) {
-        if (!hasSelection()) return;
+        if (!hasSelection() || lines.isEmpty()) return;  // Add lines.isEmpty() check
 
-        int startLine = Math.min(selectionStartLine, selectionEndLine);
-        int endLine = Math.max(selectionStartLine, selectionEndLine);
+        // Определяем реальные границы выделения (может быть выделено справа налево)
+        int startLine = selectionStartLine;
+        int startCol = selectionStartCol;
+        int endLine = selectionEndLine;
+        int endCol = selectionEndCol;
+
+        // Если выделение идет снизу вверх или справа налево - меняем местами границы
+        if (selectionStartLine > selectionEndLine ||
+                (selectionStartLine == selectionEndLine && selectionStartCol > selectionEndCol)) {
+            startLine = selectionEndLine;
+            startCol = selectionEndCol;
+            endLine = selectionStartLine;
+            endCol = selectionStartCol;
+        }
+
         int editorStartX = 308;
         int alpha = (int) (selectionAlpha * 255) << 24;
 
@@ -307,17 +321,16 @@ public class TextEditWithFileList extends Screen {
             if (line >= scrollOffset && line < scrollOffset + (height - 40) / lineHeight) {
                 int lineY = 40 + (line - scrollOffset) * lineHeight;
                 String text = lines.get(line).toString();
-                int startCol = (line == startLine) ?
-                        (selectionStartLine < selectionEndLine ? selectionStartCol : selectionEndCol) : 0;
-                int endCol = (line == endLine) ?
-                        (selectionStartLine < selectionEndLine ? selectionEndCol : selectionStartCol) : text.length();
 
-                startCol = Math.min(startCol, text.length());
-                endCol = Math.min(endCol, text.length());
+                int lineStartCol = (line == startLine) ? startCol : 0;
+                int lineEndCol = (line == endLine) ? endCol : text.length();
 
-                if (startCol < endCol) {
-                    String beforeSelection = text.substring(0, startCol);
-                    String selectionText = text.substring(startCol, endCol);
+                lineStartCol = Math.min(lineStartCol, text.length());
+                lineEndCol = Math.min(lineEndCol, text.length());
+
+                if (lineStartCol < lineEndCol) {
+                    String beforeSelection = text.substring(0, lineStartCol);
+                    String selectionText = text.substring(lineStartCol, lineEndCol);
                     int selectionStartX = editorStartX + font.width(beforeSelection);
                     int selectionWidth = font.width(selectionText);
 
@@ -615,16 +628,28 @@ public class TextEditWithFileList extends Screen {
 
     private void drawColoredLine(PoseStack poseStack, String line, int x, int y) {
         int offsetX = x;
-        // Обновленное регулярное выражение, которое не разбивает строки в кавычках
         String[] tokens = line.split("(?=(\"[^\"]*\"|'[^']*'|//|\\s|\\b-?\\d+\\b|\\[|\\]|\\(|\\)|,|;|\\.|=>|\\{|\\}))|(?<=\\s|\\b-?\\d+\\b|\\[|\\]|\\(|\\)|,|;|\\.|=>|\\{|\\})");
+
+        // Флаг для отслеживания, находимся ли мы после ключевого слова function
+        boolean afterFunction = false;
 
         for (String token : tokens) {
             if (token.isEmpty()) continue;
 
             Color color = Color.WHITE;
 
-            // Строки в кавычках (включая точки внутри них)
-            if ((token.startsWith("'") && token.endsWith("'")) ||
+            // Если предыдущий токен был "function" и текущий токен - имя функции
+            if (afterFunction && !token.trim().isEmpty() && !token.equals("(")) {
+                color = new Color(0x4EC9B0); // Зеленый для имени функции
+                afterFunction = false; // Сбрасываем флаг после обработки имени
+            }
+            // Ключевое слово function
+            else if (token.equals("function")) {
+                color = new Color(0x6756D6); // Фиолетовый
+                afterFunction = true; // Устанавливаем флаг, что следующий токен - имя функции
+            }
+            // Строки в кавычках
+            else if ((token.startsWith("'") && token.endsWith("'")) ||
                     (token.startsWith("\"") && token.endsWith("\""))) {
                 color = new Color(0xCE9178); // Оранжевый
             }
@@ -634,11 +659,6 @@ public class TextEditWithFileList extends Screen {
             }
             else if (token.startsWith("npc")) {
                 color = new Color(0x4EC9B0);
-            }
-            // String highlighting (fully)
-            else if ((token.startsWith("'") && token.endsWith("'")) ||
-                    (token.startsWith("\"") && token.endsWith("\""))) {
-                color = new Color(0xCE9178); // Orange
             }
             // Number highlighting
             else if (token.matches("-?\\d+")) {
@@ -650,7 +670,6 @@ public class TextEditWithFileList extends Screen {
             }
             // Parentheses and semicolon combinations
             else if (token.equals(");")) {
-                // Draw ")" in yellow and ";" in white
                 this.font.draw(poseStack, ")", offsetX, y, -16777216 | new Color(0xDCDCAA).getRGB());
                 offsetX += this.font.width(")");
                 this.font.draw(poseStack, ";", offsetX, y, -16777216 | Color.WHITE.getRGB());
@@ -683,6 +702,9 @@ public class TextEditWithFileList extends Screen {
             }
             else if (HIGHLIGHTED_FUNCTIONS.contains(token)) {
                 color = new Color(0x4EC9B0); // Teal
+            }
+            else if (PER.contains(token)) {
+                color = new Color(0xCE9178); // Teal
             }
 
             this.font.draw(poseStack, token, offsetX, y, -16777216 | color.getRGB());
@@ -727,9 +749,14 @@ public class TextEditWithFileList extends Screen {
             this.cursorCol = 0;
         }
     }
+    private static final Set<String> PER = Set.of(
+            "false","true",
+            "var","val"
+    );
     private static final Set<String> HIGHLIGHTED_FUNCTIONS = Set.of(
             // Entity/NPC functions
-            "npc", "getNpc", "Rest", "scene", "time",
+            "time","set","complete",
+            "npc", "getNpc", "Rest", "scene",
             "say", "setHeal", "getHeal", "setName", "getName", "kill",
             "getX", "getY", "getZ", "moveStop", "moveTo", "teleport", "setTexture",
             "setGeo", "playAnim", "stopAnim", "addCircleTrigger", "deleteCircleTrigger",
@@ -837,17 +864,19 @@ public class TextEditWithFileList extends Screen {
                 int clickedLine = this.scrollOffset + (int)((mouseY - 40) / this.lineHeight);
                 if (clickedLine < this.lines.size()) {
                     if (button == 0) {
+                        int clickedCol = this.getCursorPositionFromMouse(mouseX, mouseY);
+
                         if (Screen.hasShiftDown()) {
                             if (!this.hasSelection()) {
                                 this.startSelection(this.cursorLine, this.cursorCol);
                             }
-                            this.setSelectionEnd(clickedLine, this.getCursorPositionFromMouse(mouseX, mouseY));
+                            this.setSelectionEnd(clickedLine, clickedCol);
                         } else {
                             this.clearSelection();
                             this.cursorLine = clickedLine;
-                            this.cursorCol = this.getCursorPositionFromMouse(mouseX, mouseY);
+                            this.cursorCol = clickedCol;
                             this.isSelecting = true;
-                            this.startSelection(this.cursorLine, this.cursorCol);
+                            this.startSelection(clickedLine, clickedCol);
                         }
                     } else if (button == 1) {
                         this.cursorLine = clickedLine;
@@ -871,7 +900,9 @@ public class TextEditWithFileList extends Screen {
                         this.showCursor = true;
                         return true;
                     }
+
                 }
+
             }
 
             return super.mouseClicked(mouseX, mouseY, button);
@@ -1048,12 +1079,13 @@ public class TextEditWithFileList extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (this.selectedNode != null && !this.selectedNode.isDirectory) {
-            if (Screen.hasControlDown()) {
-                switch (keyCode) {
-                    case 261: // DEL (Delete key)
-                        this.deleteCurrentLine();
-                        return true;
-                }
+            switch (keyCode) {
+                case 88: // X (Cut)
+                    this.cutSelection();
+                    return true;
+                case 261: // DEL (Delete key)
+                    this.deleteCurrentLine();
+                    return true;
             }
             switch (keyCode) {
                 case 65: // A
@@ -1172,7 +1204,6 @@ public class TextEditWithFileList extends Screen {
     private boolean hasSelection() {
         return this.selectionStartLine != -1 && this.selectionEndLine != -1;
     }
-
     private void clearSelection() {
         this.selectionStartLine = -1;
         this.selectionStartCol = -1;
@@ -1192,6 +1223,7 @@ public class TextEditWithFileList extends Screen {
         this.selectionEndLine = line;
         this.selectionEndCol = col;
     }
+
 
     private String getSelectedText() {
         if (!this.hasSelection()) {
@@ -1239,6 +1271,10 @@ public class TextEditWithFileList extends Screen {
     }
 
     private void cutSelection() {
+        if (this.hasSelection()) {
+            this.copySelection();
+            this.deleteSelection();
+        }
         if (this.lines.isEmpty()) {
             return; // Нечего вырезать, если список строк пуст
         }
@@ -1328,43 +1364,19 @@ public class TextEditWithFileList extends Screen {
 
     // Новый метод для сохранения состояния в историю
     private void saveToHistory() {
-        // Не сохранять если состояние не изменилось
-        if (historyPointer >= 0 && history.size() > historyPointer) {
-            boolean same = true;
-            List<StringBuilder> lastState = history.get(historyPointer);
-            if (lastState.size() != lines.size()) {
-                same = false;
-            } else {
-                for (int i = 0; i < lines.size(); i++) {
-                    if (!lastState.get(i).toString().equals(lines.get(i).toString())) {
-                        same = false;
-                        break;
-                    }
-                }
-            }
-            if (same) return;
+        if (historyPointer < history.size() - 1) {
+            history.subList(historyPointer + 1, history.size()).clear();
         }
 
-        // Удаляем все состояния после текущего указателя
-        while (history.size() > historyPointer + 1) {
-            history.remove(history.size() - 1);
-        }
+        history.add(new EditorState(lines, cursorLine, cursorCol, scrollOffset));
+        historyPointer = history.size() - 1;
 
-        // Создаем глубокую копию текущих строк
-        List<StringBuilder> copy = new ArrayList<>();
-        for (StringBuilder line : lines) {
-            copy.add(new StringBuilder(line));
-        }
-
-        history.add(copy);
-        historyPointer++;
-
-        // Ограничиваем размер истории
         if (history.size() > MAX_HISTORY_SIZE) {
             history.remove(0);
             historyPointer--;
         }
     }
+
 
     private void selectAll() {
         if (!this.lines.isEmpty()) {
@@ -1381,10 +1393,17 @@ public class TextEditWithFileList extends Screen {
     }
     private void restoreFromHistory() {
         if (historyPointer >= 0 && historyPointer < history.size()) {
+            EditorState state = history.get(historyPointer);
+
             lines.clear();
-            for (StringBuilder line : history.get(historyPointer)) {
+            for (String line : state.lines) {
                 lines.add(new StringBuilder(line));
             }
+
+            cursorLine = state.cursorLine;
+            cursorCol = state.cursorCol;
+            scrollOffset = state.scrollOffset;
+
             ensureCursorVisible();
             isSaved = false;
         }
@@ -1527,6 +1546,8 @@ public class TextEditWithFileList extends Screen {
         if (this.selectedNode != null && !this.selectedNode.isDirectory
                 && !Character.isISOControl(codePoint)) {
 
+            saveToHistory(); // Сохраняем состояние перед изменением
+
             // Обновленный блок: сначала обрабатываем выделение
             if (this.hasSelection()) {
                 this.deleteSelection();
@@ -1596,6 +1617,22 @@ public class TextEditWithFileList extends Screen {
             this.isDirectory = file.isDirectory();
             this.relativePath = relativePath;
             this.parent = parent;
+        }
+    }
+    private static class EditorState {
+        final List<String> lines;
+        final int cursorLine;
+        final int cursorCol;
+        final int scrollOffset;
+
+        EditorState(List<StringBuilder> lines, int cursorLine, int cursorCol, int scrollOffset) {
+            this.lines = new ArrayList<>();
+            for (StringBuilder sb : lines) {
+                this.lines.add(sb.toString());
+            }
+            this.cursorLine = cursorLine;
+            this.cursorCol = cursorCol;
+            this.scrollOffset = scrollOffset;
         }
     }
 }
