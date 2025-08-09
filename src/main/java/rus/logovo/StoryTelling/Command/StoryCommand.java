@@ -15,12 +15,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.ScriptableObject;
 import rus.logovo.StoryTelling.Compiler.RhinoLauncher;
 import rus.logovo.StoryTelling.Compiler.JS.CameraJS;
 import rus.logovo.StoryTelling.Compiler.JS.EventManagerJS;
 import rus.logovo.StoryTelling.Compiler.JS.NpcJS;
 import rus.logovo.StoryTelling.Compiler.JS.SceneJS;
+import rus.logovo.StoryTelling.Entity.custom.NPCEntity;
 import rus.logovo.StoryTelling.Overlay.BlackOverlay;
 
 import java.io.File;
@@ -44,24 +48,56 @@ public class StoryCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(
-                Commands.literal("storytelling")
-                        .then(Commands.literal("refresh")  // Команда refresh в начале
-                                .executes(ctx -> refreshCommand(ctx.getSource())))
-                        .then(Commands.literal("pos")
-                                .executes(ctx -> sendPosition(ctx.getSource())))
+                Commands.literal("StoryTelling")
                         .then(Commands.literal("start")
-                                .executes(ctx -> startStory(ctx.getSource(), null))
-                                .then(Commands.argument("file", StringArgumentType.string())
-                                        .suggests(STORY_FILE_SUGGESTIONS)
-                                        .executes(ctx -> startStory(ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "file"))))
-                                .then(Commands.literal("set_story")
-                                        .then(Commands.argument("story_name", StringArgumentType.string())
-                                                .executes(ctx -> setStory(ctx.getSource(),
-                                                        StringArgumentType.getString(ctx, "story_name")))))));
+                                .then(Commands.literal("Rhino")
+                                        .then(Commands.argument("code", StringArgumentType.greedyString())
+                                                .executes(ctx -> executeRhinoCode(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "code")))))
+                                .then(Commands.literal("refresh")
+                                        .executes(ctx -> refreshCommand(ctx.getSource())))
+                                .then(Commands.literal("pos")
+                                        .executes(ctx -> sendPosition(ctx.getSource())))
+                                .then(Commands.literal("start")
+                                        .executes(ctx -> startStory(ctx.getSource(), null))
+                                        .then(Commands.argument("file", StringArgumentType.string())
+                                                .suggests(STORY_FILE_SUGGESTIONS)
+                                                .executes(ctx -> startStory(ctx.getSource(),
+                                                        StringArgumentType.getString(ctx, "file"))))
+                                        .then(Commands.literal("set_story")
+                                                .then(Commands.argument("story_name", StringArgumentType.string())
+                                                        .executes(ctx -> setStory(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "story_name"))))))));
     }
 
-    // Метод для обработки команды refresh
+    private static int executeRhinoCode(CommandSourceStack source, String code) {
+        serverPlayer.level.getEntitiesOfClass(NPCEntity.class,
+                        new AABB(-30000000, -256, -30000000, 30000000, 256, 30000000))
+                .forEach(cow -> cow.discard());
+        try {
+            Context context = Context.enter();
+            context.setOptimizationLevel(-1);
+
+            try {
+                ScriptableObject scope = context.initStandardObjects();
+                RhinoLauncher.initializeCoreComponents(context, scope);
+                RhinoLauncher.setupEntityClass(context, scope);
+
+                Object result = context.evaluateString(scope, code, "RhinoCommand", 1, null);
+                source.sendSuccess(Component.literal(ChatFormatting.GREEN + "✔ Код выполнен. Результат: " +
+                        Context.toString(result)), false);
+                return 1;
+            } finally {
+                Context.exit();
+            }
+        } catch (Exception e) {
+            source.sendFailure(Component.literal(ChatFormatting.RED +
+                    "✖ Ошибка выполнения: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    // Остальные методы остаются без изменений
     private static int refreshCommand(CommandSourceStack source) {
         source.sendSuccess(Component.literal("Привет мир"), false);
         return 1;

@@ -3,6 +3,8 @@ package rus.logovo.StoryTelling.Compiler;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 import org.mozilla.javascript.*;
 import rus.logovo.StoryTelling.Compiler.JS.*;
 import rus.logovo.StoryTelling.Entity.custom.NPCEntity;
@@ -38,8 +40,15 @@ public class RhinoLauncher {
             SoundJS.class,
             TimeJS.class
     };
+    public static void removeAllCows() {
+        if (serverPlayer == null || serverPlayer.level == null) return;
 
+        serverPlayer.level.getEntitiesOfClass(NPCEntity.class,
+                        new AABB(-30000000, -256, -30000000, 30000000, 256, 30000000))
+                .forEach(cow -> cow.discard());
+    }
     public static void main(String relativePath) throws Exception {
+        removeAllCows();
         BlackOverlay.setEnabled(false);
         BlackOverlay.setTitle(Component.empty());
         BlackOverlay.setName(Component.empty());
@@ -64,8 +73,7 @@ public class RhinoLauncher {
             Context.exit();
         }
     }
-
-    private static void initializeCoreComponents(Context context, ScriptableObject scope) throws Exception {
+    public static void initializeCoreComponents(Context context, ScriptableObject scope) throws Exception {
         setupScreenAccessor(context, scope);
         setupNpcAccessor(context, scope);
         setupModuleSystem(context, scope);
@@ -75,7 +83,7 @@ public class RhinoLauncher {
         }
     }
 
-    private static void setupEntityClass(Context context, ScriptableObject scope) {
+    public static void setupEntityClass(Context context, ScriptableObject scope) {
         ScriptableObject entityClass = (ScriptableObject) context.newObject(scope);
 
         entityClass.put("npc", entityClass, new BaseFunction() {

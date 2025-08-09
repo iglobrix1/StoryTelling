@@ -38,7 +38,7 @@ public class TextEditWithFileList extends Screen {
     private int targetFileScrollOffset = 0;
     private float notificationAlpha = 0f;
     private long lastAnimationTime = 0L;
-    private float buttonHoverProgress[] = new float[4]; // Для 4 кнопок
+    private float buttonHoverProgress[] = new float[4];
     private float selectionAlpha = 1.0f;
     private static final int AVATAR_SIZE = 24;
     private static final int SIDEBAR_WIDTH = 250;
@@ -107,7 +107,7 @@ public class TextEditWithFileList extends Screen {
     private String runMessage = "";
     private int historyPointer = -1;
     private static final int MAX_HISTORY_SIZE = 100;
-    private int lastScrollbarY = 0; // Добавлена недостающая переменная
+    private int lastScrollbarY = 0;
     private final List<EditorState> history = new ArrayList<>();
     public TextEditWithFileList() {
         super(Component.literal("Редактор скриптов"));
@@ -754,7 +754,6 @@ public class TextEditWithFileList extends Screen {
             "var","val"
     );
     private static final Set<String> HIGHLIGHTED_FUNCTIONS = Set.of(
-            // Entity/NPC functions
             "time","set","complete",
             "npc", "getNpc", "Rest", "scene",
             "say", "setHeal", "getHeal", "setName", "getName", "kill",
@@ -763,28 +762,24 @@ public class TextEditWithFileList extends Screen {
             "event", "removeEvent", "checkPlayerBackAtNpc", "delete", "getEntity",
             "lookAtPosition",
 
-            // Player functions
             "player", "start", "stop", "evManager", "on", "if", "==", "<", ">",
             "getRotationYaw", "scanForChest", "removeItemsFromChest", "scanForBlock",
             "getItemPlayer", "hasItemInInventory", "giveItem", "getPlayerName",
             "getPlayer",
 
-            // Screen/UI functions
             "getScreen", "Screen", "show",
 
-            // Camera functions
-            "camera",
+            "camera","setCamera","resetCamera","reset",
 
-
-            // System functions
+            "overlay","toggle",
+            "automobile","sit","boost",
             "require", "getEvManager",
+            "particle","createParticle","createBeam","createSwirl","quest","addQuest","getState","acceptQuest","completeQuest","failQuest","clear","sound","playSound",
 
-            // API classes
             "PlayerJS", "SceneJS", "NpcJS", "ApiJS", "CameraJS", "QuestJS",
             "EventManagerJS", "RestJS", "ScreenJS", "AutomobilityJS", "OverlayJS",
             "ParticleJS", "SoundJS", "TimeJS",
 
-            // ApiJS functions
             "api", "setDisableParticles", "shouldDisableParticles", "setProtectedArea",
             "isInProtectedArea", "createExplosion", "executeCommand",
             "getWorldName", "getTime", "setBlock", "executeStory", "toggleDoor",
@@ -890,7 +885,6 @@ public class TextEditWithFileList extends Screen {
                     this.showCursor = true;
                     return true;
                 } else {
-                    // Клик по пустому месту ниже последней строки
                     if (!this.lines.isEmpty()) {
                         this.clearSelection();
                         this.cursorLine = this.lines.size() - 1;
@@ -1018,7 +1012,6 @@ public class TextEditWithFileList extends Screen {
     }
 
     private void renameSelected() {
-        // Implementation for renaming files/folders
     }
 
     private void deleteSelected() {
@@ -1037,14 +1030,12 @@ public class TextEditWithFileList extends Screen {
             return 0;
         }
 
-        // Ограничиваем курсор в пределах строк
         int line = Math.min(this.scrollOffset + (int)((mouseY - 40) / this.lineHeight),
                 this.lines.size() - 1);
         String lineText = this.lines.get(line).toString();
         double relativeX = mouseX - editorStartX;
         int lineWidth = this.font.width(lineText);
 
-        // Если клик за пределами текста - возвращаем конец строки
         if (relativeX > lineWidth) {
             return lineText.length();
         }
@@ -1080,84 +1071,94 @@ public class TextEditWithFileList extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (this.selectedNode != null && !this.selectedNode.isDirectory) {
             switch (keyCode) {
-                case 88: // X (Cut)
+                case 88:
                     this.cutSelection();
                     return true;
-                case 261: // DEL (Delete key)
-                    this.deleteCurrentLine();
+                case 261: // Клавиша DEL
+                    if (Screen.hasControlDown()) {
+                        this.deleteCurrentLine(); // CTRL+DEL - удаляет строку
+                    } else {
+                        this.deleteCharAtCursor(); // DEL - удаляет символ справа
+                    }
                     return true;
             }
             switch (keyCode) {
-                case 65: // A
+                case 65:
                     if (Screen.hasControlDown()) {
                         this.selectAll();
                         return true;
                     }
                     break;
-                case 67: // C
+
+                case 67:
                     if (Screen.hasControlDown()) {
                         this.copySelection();
                         return true;
                     }
                     break;
-                case 83: // S
+                case 83:
                     if (Screen.hasControlDown()) {
                         this.saveFile();
                         return true;
                     }
                     break;
-                case 86: // V
+                case 86:
                     if (Screen.hasControlDown()) {
                         this.pasteClipboard();
                         return true;
                     }
                     break;
-                case 88: // X
+                case 88:
                     if (Screen.hasControlDown()) {
                         this.cutSelection();
                         return true;
                     }
                     break;
-                case 90: // Z
+                case 90:
                     if (Screen.hasControlDown()) {
                         this.undo();
                         return true;
                     }
                     break;
-                case 89: // Y
+
+                case 89:
                     if (Screen.hasControlDown()) {
                         this.redo();
                         return true;
                     }
                     break;
-                case 256: // ESC
+                case 256:
                     this.onClose();
                     return true;
             }
 
             switch (keyCode) {
-                case 257: // Enter
+                case 257:
                     this.splitLine();
                     break;
-                case 258: // Tab
+                case 258:
                     this.insertTab();
                     break;
-                case 259: // Backspace
+                case 259:
                     this.handleBackspace();
                     break;
-                case 261: // Delete
-                    this.handleDelete();
-                    break;
-                case 262: // Right
+                case 261:
+                    if (Screen.hasControlDown()) {
+                        this.deleteCurrentLine(); // CTRL+DEL - удаляет строку
+                    } else {
+                        this.handleDelete(); // DEL - удаляет символ
+                    }
+                    return true;
+                case 262:
                     this.moveRight();
                     break;
-                case 263: // Left
+                case 263:
                     this.moveLeft();
                     break;
-                case 264: // Down
+                case 264:
                     this.moveDown();
                     break;
-                case 265: // Up
+                case 265:
                     this.moveUp();
 
             }
@@ -1175,16 +1176,29 @@ public class TextEditWithFileList extends Screen {
         } else {
             this.lines.remove(this.cursorLine);
 
-            // Если удалили последнюю строку - добавляем новую пустую
             if (this.lines.isEmpty()) {
                 this.lines.add(new StringBuilder());
             }
 
-            // Корректируем позицию курсора
             this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.clearSelection();
             this.isSaved = false;
+        }
+    }
+
+    // Удаляет символ справа от курсора (для DEL)
+    private void deleteCharAtCursor() {
+        if (this.hasSelection()) {
+            saveToHistory();
+            this.deleteSelection();
+        } else {
+            StringBuilder currentLine = this.lines.get(this.cursorLine);
+            if (this.cursorCol < currentLine.length()) {
+                saveToHistory();
+                currentLine.deleteCharAt(this.cursorCol);
+                this.isSaved = false;
+            }
         }
     }
     private void undo() {
@@ -1276,7 +1290,7 @@ public class TextEditWithFileList extends Screen {
             this.deleteSelection();
         }
         if (this.lines.isEmpty()) {
-            return; // Нечего вырезать, если список строк пуст
+            return;
         }
 
         if (this.hasSelection()) {
@@ -1362,7 +1376,6 @@ public class TextEditWithFileList extends Screen {
         }
     }
 
-    // Новый метод для сохранения состояния в историю
     private void saveToHistory() {
         if (historyPointer < history.size() - 1) {
             history.subList(historyPointer + 1, history.size()).clear();
@@ -1385,7 +1398,6 @@ public class TextEditWithFileList extends Screen {
             this.selectionEndLine = this.lines.size() - 1;
             this.selectionEndCol = this.lines.get(this.lines.size() - 1).length();
 
-            // Добавьте прокрутку к началу
             this.scrollOffset = 0;
             this.cursorLine = 0;
             this.cursorCol = 0;
@@ -1465,7 +1477,6 @@ public class TextEditWithFileList extends Screen {
             this.clearSelection();
         } else {
             StringBuilder currentLine = this.lines.get(this.cursorLine);
-            // Можно переместиться за последний символ в строке
             if (this.cursorCol < currentLine.length()) {
                 this.cursorCol++;
             } else if (this.cursorLine < this.lines.size() - 1) {
@@ -1481,7 +1492,6 @@ public class TextEditWithFileList extends Screen {
         float progress = buttonHoverProgress[buttonId];
         int baseColor = interpolateColor(BUTTON_COLOR, BUTTON_HOVER_COLOR, progress);
 
-        // Убрано дублирование заливки
         fill(poseStack, x, y, x + 30, y + 30, baseColor);
 
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
@@ -1501,7 +1511,6 @@ public class TextEditWithFileList extends Screen {
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
 
-            // Плавное скрытие/появление курсора
             cursorAlpha = 0;
             new Thread(() -> {
                 try {
@@ -1518,10 +1527,8 @@ public class TextEditWithFileList extends Screen {
             this.cursorCol = Math.min(this.cursorCol, this.lines.get(this.cursorLine).length());
             this.ensureCursorVisible();
 
-            // Ensure cursorLine doesn't go negative
             this.cursorLine = Math.max(0, this.cursorLine);
 
-            // Плавное скрытие/появление курсора
             cursorAlpha = 0;
             new Thread(() -> {
                 try {
@@ -1535,7 +1542,7 @@ public class TextEditWithFileList extends Screen {
     private void ensureCursorVisible() {
         int visibleLines = (height - 40) / lineHeight;
         if (cursorLine < targetScrollOffset) {
-            targetScrollOffset = Math.max(0, cursorLine);  // Ensure doesn't go negative
+            targetScrollOffset = Math.max(0, cursorLine);
         } else if (cursorLine >= targetScrollOffset + visibleLines) {
             targetScrollOffset = Math.max(0, cursorLine - visibleLines + 1);
         }
@@ -1546,25 +1553,21 @@ public class TextEditWithFileList extends Screen {
         if (this.selectedNode != null && !this.selectedNode.isDirectory
                 && !Character.isISOControl(codePoint)) {
 
-            saveToHistory(); // Сохраняем состояние перед изменением
+            saveToHistory();
 
-            // Обновленный блок: сначала обрабатываем выделение
             if (this.hasSelection()) {
                 this.deleteSelection();
-                // После удаления выделения нужно обновить текущую строку
                 this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
                 StringBuilder currentLineAfterDelete = this.lines.get(this.cursorLine);
                 this.cursorCol = Math.min(this.cursorCol, currentLineAfterDelete.length());
             }
 
-            // Если файл пустой - добавляем строку
             if (this.lines.isEmpty()) {
                 this.lines.add(new StringBuilder());
                 this.cursorLine = 0;
                 this.cursorCol = 0;
             }
 
-            // Получаем актуальную строку после всех операций
             this.cursorLine = Math.min(this.cursorLine, this.lines.size() - 1);
             StringBuilder currentLine = this.lines.get(this.cursorLine);
             this.cursorCol = Math.min(this.cursorCol, currentLine.length());
